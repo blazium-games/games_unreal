@@ -124,6 +124,53 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Blazium")
 	static FString LeaveLobby();
 
+	// Live sockets: send action, start game, ready, kick, chat, get lobby data.
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Lobby")
+	static FString SendAction(const FString& PayloadJson);
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Lobby")
+	static FString StartGame();
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Lobby")
+	static FString SetReady(bool bReady);
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Lobby")
+	static FString Kick(const FString& PeerId);
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Lobby")
+	static FString SendChat(const FString& Text);
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Lobby")
+	static FString GetLobbyData();
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium")
+	static void SetDiscordApplicationId(const FString& ApplicationId);
+
+	// Host envelope for audience "sapi" or "lobby". Do not log the reply.
+	UFUNCTION(BlueprintCallable, Category = "Blazium")
+	static FString RequestToken(const FString& Audience);
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium")
+	static void ForgetTokens();
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium")
+	static FString StartLogin();
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium")
+	static FString LoginState();
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium")
+	static FString CancelLogin();
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium")
+	static FString Logout();
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium")
+	static FString ExportSession();
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium")
+	static FString RestoreSession(const FString& Session);
+
 	UFUNCTION(BlueprintCallable, Category = "Blazium|Server")
 	static EBlaziumInitResult ServerInit(int32 GamePort, const FString& Version, FString& OutError);
 

@@ -2,7 +2,12 @@
 
 #include "BlaziumApi.h"
 #include "BlaziumPlayerSession.h"
+#include "BlaziumWebBackend.h"
+#include "Dom/JsonObject.h"
 #include "HttpModule.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
 #include "Interfaces/IHttpResponse.h"
 #include "Containers/Ticker.h"
 #include "Misc/Guid.h"
@@ -127,8 +132,127 @@ void UBlaziumSapi::Activate()
 	Send();
 }
 
+namespace
+{
+FString JsonObjectOrEmpty(const FString& Text)
+{
+	const FString Trimmed = Text.TrimStartAndEnd();
+	if (Trimmed.IsEmpty())
+	{
+		return TEXT("{}");
+	}
+	TSharedPtr<FJsonObject> Object;
+	const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Trimmed);
+	if (!FJsonSerializer::Deserialize(Reader, Object) || !Object.IsValid())
+	{
+		return TEXT("{}");
+	}
+	FString Out;
+	const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Out);
+	if (!FJsonSerializer::Serialize(Object.ToSharedRef(), Writer))
+	{
+		return TEXT("{}");
+	}
+	Out.TrimStartAndEndInline();
+	if (!Out.StartsWith(TEXT("{")))
+	{
+		return TEXT("{}");
+	}
+	return Out;
+}
+
+FString ReadCode(const TSharedPtr<FJsonObject>& Object)
+{
+	if (!Object.IsValid())
+	{
+		return FString();
+	}
+	const TSharedPtr<FJsonValue>* Found = Object->Values.Find(TEXT("code"));
+	if (Found != nullptr && Found->IsValid() && (*Found)->Type == EJson::String)
+	{
+		return (*Found)->AsString();
+	}
+	const TSharedPtr<FJsonObject>* Err = nullptr;
+	if (Object->TryGetObjectField(TEXT("error"), Err) && Err != nullptr && Err->IsValid())
+	{
+		const TSharedPtr<FJsonValue>* Nested = (*Err)->Values.Find(TEXT("code"));
+		if (Nested != nullptr && Nested->IsValid() && (*Nested)->Type == EJson::String)
+		{
+			return (*Nested)->AsString();
+		}
+	}
+	return FString();
+}
+}
+
+void UBlaziumSapi::SendViaHost()
+{
+#if BLAZIUM_WEB
+	const FString Payload = JsonObjectOrEmpty(Body);
+	FString Params = TEXT("{\"logic\":\"") + FBlaziumWebBackend::EscapeJson(Logic)
+		+ TEXT("\",\"method\":\"") + Method
+		+ TEXT("\",\"anonymous\":") + (bAnonymous ? FString(TEXT("true")) : FString(TEXT("false")))
+		+ TEXT(",\"idempotency_key\":\"") + FBlaziumWebBackend::EscapeJson(IdempotencyKey)
+		+ TEXT("\",\"channel\":\"") + FBlaziumWebBackend::EscapeJson(Channel.IsEmpty() ? FString(TEXT("stable")) : Channel)
+		+ TEXT("\",");
+	if (Method == TEXT("GET"))
+	{
+		Params += TEXT("\"query\":") + Payload + TEXT("}");
+	}
+	else
+	{
+		Params += TEXT("\"body\":") + Payload + TEXT("}");
+	}
+	TWeakObjectPtr<UBlaziumSapi> Weak(this);
+	FBlaziumWebBackend::Get().CallMapped(TEXT("CallLogic"), Params, [Weak](const FString& Reply)
+	{
+		UBlaziumSapi* Self = Weak.Get();
+		if (Self == nullptr)
+		{
+			return;
+		}
+		TSharedPtr<FJsonObject> Object;
+		const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Reply);
+		const bool bParsed = FJsonSerializer::Deserialize(Reader, Object) && Object.IsValid();
+		bool bOk = false;
+		if (bParsed)
+		{
+			const TSharedPtr<FJsonValue>* OkValue = Object->Values.Find(TEXT("ok"));
+			bOk = OkValue != nullptr && OkValue->IsValid() && (*OkValue)->Type == EJson::Boolean && (*OkValue)->AsBool();
+		}
+		const FString Code = ReadCode(Object);
+		if (!bOk && !Self->bRefreshed && (Code == TEXT("AUTH_REQUIRED") || Code == TEXT("401")))
+		{
+			Self->bRefreshed = true;
+			FBlaziumApi::Get().ForgetTokens();
+			if (UBlaziumPlayerSession* Player = UBlaziumPlayerSession::Active())
+			{
+				Player->ForgetTokens();
+			}
+			Self->Send();
+			return;
+		}
+		if (bOk)
+		{
+			Self->Finish(true, 200, Reply, FString());
+			return;
+		}
+		Self->Finish(false, 0, Reply, Code.IsEmpty() ? FString(TEXT("SERVER_ERROR")) : Code);
+	});
+#else
+	Finish(false, 0, FString(), TEXT("NO_HOST"));
+#endif
+}
+
 void UBlaziumSapi::Send()
 {
+#if BLAZIUM_WEB
+	if (!FBlaziumApi::Get().IsClientSession())
+	{
+		SendViaHost();
+		return;
+	}
+#endif
 	// A player signed in with no launcher (UBlaziumPlayerSession) asks the session for its token.
 	UBlaziumPlayerSession* Player = UBlaziumPlayerSession::Active();
 	if (Player != nullptr && !FBlaziumApi::Get().IsClientSession() && !Player->GetGameUid().IsEmpty())

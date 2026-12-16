@@ -1,5 +1,7 @@
 #include "BlaziumApi.h"
 
+#include "BlaziumPlayerSession.h"
+#include "BlaziumWebBackend.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Paths.h"
 
@@ -130,6 +132,18 @@ bool BindExport(void* Dll, const TCHAR* Name, T& Out)
 	Out = reinterpret_cast<T>(FPlatformProcess::GetDllExport(Dll, Name));
 	return Out != nullptr;
 }
+
+#if BLAZIUM_WEB
+FString WebCall(const TCHAR* Name, const FString& Params = TEXT("{}"))
+{
+	return FBlaziumWebBackend::Get().Dispatch(Name, Params);
+}
+
+FString WebField(const TCHAR* Key, const FString& Value)
+{
+	return FString(TEXT("{\"")) + Key + TEXT("\":\"") + FBlaziumWebBackend::EscapeJson(Value) + TEXT("\"}");
+}
+#endif
 }
 
 FBlaziumApi& FBlaziumApi::Get()
@@ -254,6 +268,15 @@ void FBlaziumApi::Release()
 
 EBlaziumInitResult FBlaziumApi::InitClient(FString& OutError)
 {
+#if BLAZIUM_WEB
+	if (!FBlaziumWebBackend::Get().HasHost())
+	{
+		OutError = TEXT("NO_HOST");
+		return EBlaziumInitResult::NoHost;
+	}
+	OutError.Reset();
+	return EBlaziumInitResult::OK;
+#else
 	if (Mode == EMode::Server)
 	{
 		OutError = TEXT("Do not call client init and dedicated-server init in the same process.");
@@ -276,6 +299,7 @@ EBlaziumInitResult FBlaziumApi::InitClient(FString& OutError)
 		return EBlaziumInitResult::FailedGeneric;
 	}
 	return static_cast<EBlaziumInitResult>(Result);
+#endif
 }
 
 void FBlaziumApi::ShutdownClient()
@@ -299,6 +323,12 @@ void FBlaziumApi::RunClientCallbacks()
 
 EBlaziumInitResult FBlaziumApi::InitServer(int32 GamePort, const FString& Version, FString& OutError)
 {
+#if BLAZIUM_WEB
+	(void)GamePort;
+	(void)Version;
+	OutError = WebCall(TEXT("ServerInit"));
+	return EBlaziumInitResult::FailedGeneric;
+#else
 	if (Mode == EMode::Client)
 	{
 		OutError = TEXT("Do not call client init and dedicated-server init in the same process.");
@@ -327,16 +357,22 @@ EBlaziumInitResult FBlaziumApi::InitServer(int32 GamePort, const FString& Versio
 		return EBlaziumInitResult::FailedGeneric;
 	}
 	return static_cast<EBlaziumInitResult>(Result);
+#endif
 }
 
 void FBlaziumApi::ShutdownServer()
 {
+#if BLAZIUM_WEB
+	WebCall(TEXT("ServerShutdown"));
+	return;
+#else
 	if (Mode != EMode::Server || Native == nullptr)
 	{
 		return;
 	}
 	Native->BlaziumGameServer_Shutdown();
 	Mode = EMode::None;
+#endif
 }
 
 void FBlaziumApi::RunServerCallbacks()
@@ -350,38 +386,57 @@ void FBlaziumApi::RunServerCallbacks()
 
 bool FBlaziumApi::ServerLogOn()
 {
+#if BLAZIUM_WEB
+	WebCall(TEXT("ServerLogOn"));
+	return false;
+#else
 	if (Mode != EMode::Server || Native == nullptr)
 	{
 		return false;
 	}
 	return Native->BlaziumGameServer_LogOn() != 0;
+#endif
 }
 
 void FBlaziumApi::ServerLogOff()
 {
+#if BLAZIUM_WEB
+	WebCall(TEXT("ServerLogOff"));
+	return;
+#else
 	if (Mode != EMode::Server || Native == nullptr)
 	{
 		return;
 	}
 	Native->BlaziumGameServer_LogOff();
+#endif
 }
 
 bool FBlaziumApi::IsServerLoggedOn()
 {
+#if BLAZIUM_WEB
+	WebCall(TEXT("IsServerLoggedOn"));
+	return false;
+#else
 	if (Mode != EMode::Server || Native == nullptr)
 	{
 		return false;
 	}
 	return Native->BlaziumGameServer_BLoggedOn() != 0;
+#endif
 }
 
 FString FBlaziumApi::GetServerId()
 {
+#if BLAZIUM_WEB
+	return WebCall(TEXT("GetServerId"));
+#else
 	if (Mode != EMode::Server || Native == nullptr)
 	{
 		return FString();
 	}
 	return CopyUtf8(Native->BlaziumGameServer_GetServerId());
+#endif
 }
 
 bool FBlaziumApi::IsClientSession() const
@@ -396,88 +451,130 @@ bool FBlaziumApi::IsServerSession() const
 
 bool FBlaziumApi::IsLoggedOn()
 {
+#if BLAZIUM_WEB
+	return FBlaziumSessionRules::JsonField(WebCall(TEXT("LoginState")), TEXT("signed_in")) == TEXT("true");
+#else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return false;
 	}
 	return Native->BlaziumAPI_IBlaziumUser_BLoggedOn() != 0;
+#endif
 }
 
 FString FBlaziumApi::GetUserUid()
 {
+#if BLAZIUM_WEB
+	return FBlaziumSessionRules::JsonField(WebCall(TEXT("LoginState")), TEXT("user_id"));
+#else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
 	}
 	return CopyUtf8(Native->BlaziumAPI_IBlaziumUser_GetUserUid());
+#endif
 }
 
 FString FBlaziumApi::GetDisplayName()
 {
+#if BLAZIUM_WEB
+	return FBlaziumSessionRules::JsonField(WebCall(TEXT("LoginState")), TEXT("display_name"));
+#else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
 	}
 	return CopyUtf8(Native->BlaziumAPI_IBlaziumUser_GetDisplayName());
+#endif
 }
 
 FString FBlaziumApi::GetAvatarUrl()
 {
+#if BLAZIUM_WEB
+	return FBlaziumSessionRules::JsonField(WebCall(TEXT("LoginState")), TEXT("avatar_url"));
+#else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
 	}
 	return CopyUtf8(Native->BlaziumAPI_IBlaziumUser_GetAvatarUrl());
+#endif
 }
 
 FString FBlaziumApi::GetUsername()
 {
+#if BLAZIUM_WEB
+	return FBlaziumSessionRules::JsonField(WebCall(TEXT("LoginState")), TEXT("username"));
+#else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
 	}
 	return CopyUtf8(Native->BlaziumAPI_IBlaziumUser_GetUsername());
+#endif
 }
 
 FString FBlaziumApi::GetGameUid()
 {
+#if BLAZIUM_WEB
+	return FBlaziumSessionRules::JsonField(WebCall(TEXT("LoginState")), TEXT("game_uid"));
+#else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
 	}
 	return CopyUtf8(Native->BlaziumAPI_IBlaziumUser_GetGameUid());
+#endif
 }
 
 FString FBlaziumApi::SignInWithSteamTicket(const FString& Ticket)
 {
+#if BLAZIUM_WEB
+	(void)Ticket;
+	return WebCall(TEXT("SignInWithSteamTicket"));
+#else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
 	}
 	const FUtf8Arg TicketUtf8(Ticket);
 	return CopyUtf8(Native->BlaziumAPI_SignInWithSteamTicket(TicketUtf8.Get()));
+#endif
 }
 
 FString FBlaziumApi::GetSteamId()
 {
+#if BLAZIUM_WEB
+	return WebCall(TEXT("GetSteamId"));
+#else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
 	}
 	return CopyUtf8(Native->BlaziumAPI_GetSteamId());
+#endif
 }
 
 FString FBlaziumApi::GetSteamExpires()
 {
+#if BLAZIUM_WEB
+	return WebCall(TEXT("GetSteamExpires"));
+#else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
 	}
 	return CopyUtf8(Native->BlaziumAPI_GetSteamExpires());
+#endif
 }
 
 FString FBlaziumApi::ReportBug(const FString& Message, const FString& ClientVersion, const FString& OsName, const FString& Arch, const FString& LogText, const FString& BuildId, const FString& ScreenshotPath)
 {
+#if BLAZIUM_WEB
+	(void)ScreenshotPath;
+	return WebCall(TEXT("ReportBug"), FString::Printf(TEXT("{\"message\":\"%s\",\"client_version\":\"%s\",\"os\":\"%s\",\"arch\":\"%s\",\"log\":\"%s\",\"build_id\":\"%s\"}"),
+		*FBlaziumWebBackend::EscapeJson(Message), *FBlaziumWebBackend::EscapeJson(ClientVersion), *FBlaziumWebBackend::EscapeJson(OsName), *FBlaziumWebBackend::EscapeJson(Arch), *FBlaziumWebBackend::EscapeJson(LogText), *FBlaziumWebBackend::EscapeJson(BuildId)));
+#else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
@@ -490,29 +587,41 @@ FString FBlaziumApi::ReportBug(const FString& Message, const FString& ClientVers
 	const FUtf8Arg BuildUtf8(BuildId);
 	const FUtf8Arg ShotUtf8(ScreenshotPath);
 	return CopyUtf8(Native->BlaziumAPI_ReportInGameBug(MessageUtf8.Get(), VersionUtf8.Get(), OsUtf8.Get(), ArchUtf8.Get(), LogUtf8.Get(), BuildUtf8.Get(), ShotUtf8.Get()));
+#endif
 }
 
 FString FBlaziumApi::BugNotices()
 {
+#if BLAZIUM_WEB
+	return WebCall(TEXT("BugNotices"));
+#else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
 	}
 	return CopyUtf8(Native->BlaziumAPI_BugNotices());
+#endif
 }
 
 FString FBlaziumApi::AckBugNotices(const FString& UidsJson)
 {
+#if BLAZIUM_WEB
+	return WebCall(TEXT("AckBugNotices"), UidsJson.IsEmpty() ? FString(TEXT("{}")) : UidsJson);
+#else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
 	}
 	const FUtf8Arg UidsUtf8(UidsJson);
 	return CopyUtf8(Native->BlaziumAPI_AckBugNotices(UidsUtf8.Get()));
+#endif
 }
 
 FString FBlaziumApi::Ownership(const FString& Edition, const FString& ListingUid)
 {
+#if BLAZIUM_WEB
+	return WebCall(TEXT("Ownership"), FString::Printf(TEXT("{\"edition\":\"%s\",\"listing\":\"%s\"}"), *FBlaziumWebBackend::EscapeJson(Edition), *FBlaziumWebBackend::EscapeJson(ListingUid)));
+#else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
@@ -520,40 +629,56 @@ FString FBlaziumApi::Ownership(const FString& Edition, const FString& ListingUid
 	const FUtf8Arg EditionUtf8(Edition);
 	const FUtf8Arg ListingUtf8(ListingUid);
 	return CopyUtf8(Native->BlaziumAPI_Ownership(EditionUtf8.Get(), ListingUtf8.Get()));
+#endif
 }
 
 FString FBlaziumApi::UnlockAchievement(const FString& Slug)
 {
+#if BLAZIUM_WEB
+	return WebCall(TEXT("UnlockAchievement"), WebField(TEXT("slug"), Slug));
+#else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
 	}
 	const FUtf8Arg SlugUtf8(Slug);
 	return CopyUtf8(Native->BlaziumAPI_UnlockAchievement(SlugUtf8.Get()));
+#endif
 }
 
 FString FBlaziumApi::SetStat(const FString& Slug, int64 Value)
 {
+#if BLAZIUM_WEB
+	return WebCall(TEXT("SetStat"), FString::Printf(TEXT("{\"slug\":\"%s\",\"value\":%lld}"), *FBlaziumWebBackend::EscapeJson(Slug), Value));
+#else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
 	}
 	const FUtf8Arg SlugUtf8(Slug);
 	return CopyUtf8(Native->BlaziumAPI_SetStat(SlugUtf8.Get(), Value));
+#endif
 }
 
 FString FBlaziumApi::RecordEvent(const FString& Name)
 {
+#if BLAZIUM_WEB
+	return WebCall(TEXT("RecordEvent"), WebField(TEXT("name"), Name));
+#else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
 	}
 	const FUtf8Arg NameUtf8(Name);
 	return CopyUtf8(Native->BlaziumAPI_RecordEvent(NameUtf8.Get()));
+#endif
 }
 
 FString FBlaziumApi::RecordStandardEvents(const FString& BuildId, const FString& DeviceUid)
 {
+#if BLAZIUM_WEB
+	return WebCall(TEXT("RecordStandardEvents"), FString::Printf(TEXT("{\"build_id\":\"%s\",\"device_uid\":\"%s\"}"), *FBlaziumWebBackend::EscapeJson(BuildId), *FBlaziumWebBackend::EscapeJson(DeviceUid)));
+#else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
@@ -561,48 +686,69 @@ FString FBlaziumApi::RecordStandardEvents(const FString& BuildId, const FString&
 	const FUtf8Arg BuildUtf8(BuildId);
 	const FUtf8Arg DeviceUtf8(DeviceUid);
 	return CopyUtf8(Native->BlaziumAPI_RecordStandardEvents(BuildUtf8.Get(), DeviceUtf8.Get()));
+#endif
 }
 
 FString FBlaziumApi::Progress()
 {
+#if BLAZIUM_WEB
+	return WebCall(TEXT("Progress"));
+#else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
 	}
 	return CopyUtf8(Native->BlaziumAPI_Progress());
+#endif
 }
 
 FString FBlaziumApi::SetPresence(const FString& Status)
 {
+#if BLAZIUM_WEB
+	return WebCall(TEXT("SetPresence"), WebField(TEXT("status"), Status));
+#else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
 	}
 	const FUtf8Arg StatusUtf8(Status);
 	return CopyUtf8(Native->BlaziumAPI_SetPresence(StatusUtf8.Get()));
+#endif
 }
 
 FString FBlaziumApi::PatchNotices()
 {
+#if BLAZIUM_WEB
+	return WebCall(TEXT("PatchNotices"));
+#else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
 	}
 	return CopyUtf8(Native->BlaziumAPI_PatchNotices());
+#endif
 }
 
 FString FBlaziumApi::AckPatchNotices(const FString& UidsJson)
 {
+#if BLAZIUM_WEB
+	return WebCall(TEXT("AckPatchNotices"), UidsJson.IsEmpty() ? FString(TEXT("{}")) : UidsJson);
+#else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
 	}
 	const FUtf8Arg UidsUtf8(UidsJson);
 	return CopyUtf8(Native->BlaziumAPI_AckPatchNotices(UidsUtf8.Get()));
+#endif
 }
 
 FString FBlaziumApi::TransferItem(const FString& ItemIdsJson, int64 ItemdefId, int64 Count, const FString& Direction, const FString& RequestId)
 {
+#if BLAZIUM_WEB
+	return WebCall(TEXT("TransferItem"), FString::Printf(TEXT("{\"item_ids\":%s,\"itemdef_id\":%lld,\"count\":%lld,\"direction\":\"%s\",\"request_id\":\"%s\"}"),
+		ItemIdsJson.IsEmpty() ? TEXT("[]") : *ItemIdsJson, ItemdefId, Count, *FBlaziumWebBackend::EscapeJson(Direction), *FBlaziumWebBackend::EscapeJson(RequestId)));
+#else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
@@ -611,10 +757,18 @@ FString FBlaziumApi::TransferItem(const FString& ItemIdsJson, int64 ItemdefId, i
 	const FUtf8Arg DirectionUtf8(Direction);
 	const FUtf8Arg RequestUtf8(RequestId);
 	return CopyUtf8(Native->BlaziumAPI_TransferItem(IdsUtf8.Get(), ItemdefId, Count, DirectionUtf8.Get(), RequestUtf8.Get()));
+#endif
 }
 
 FString FBlaziumApi::SocketItem(const FString& ParentId, const FString& ChildId, int64 Index, const FString& RequestId)
 {
+#if BLAZIUM_WEB
+	(void)ParentId;
+	(void)ChildId;
+	(void)Index;
+	(void)RequestId;
+	return WebCall(TEXT("SocketItem"));
+#else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
@@ -623,10 +777,16 @@ FString FBlaziumApi::SocketItem(const FString& ParentId, const FString& ChildId,
 	const FUtf8Arg ChildUtf8(ChildId);
 	const FUtf8Arg RequestUtf8(RequestId);
 	return CopyUtf8(Native->BlaziumAPI_SocketItem(ParentUtf8.Get(), ChildUtf8.Get(), Index, RequestUtf8.Get()));
+#endif
 }
 
 FString FBlaziumApi::UnsocketItem(const FString& ChildId, const FString& RequestId)
 {
+#if BLAZIUM_WEB
+	(void)ChildId;
+	(void)RequestId;
+	return WebCall(TEXT("UnsocketItem"));
+#else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
@@ -634,10 +794,17 @@ FString FBlaziumApi::UnsocketItem(const FString& ChildId, const FString& Request
 	const FUtf8Arg ChildUtf8(ChildId);
 	const FUtf8Arg RequestUtf8(RequestId);
 	return CopyUtf8(Native->BlaziumAPI_UnsocketItem(ChildUtf8.Get(), RequestUtf8.Get()));
+#endif
 }
 
 FString FBlaziumApi::SetItemStats(const FString& ItemId, const FString& StatsJson, const FString& RequestId)
 {
+#if BLAZIUM_WEB
+	(void)ItemId;
+	(void)StatsJson;
+	(void)RequestId;
+	return WebCall(TEXT("SetItemStats"));
+#else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
@@ -646,10 +813,16 @@ FString FBlaziumApi::SetItemStats(const FString& ItemId, const FString& StatsJso
 	const FUtf8Arg StatsUtf8(StatsJson);
 	const FUtf8Arg RequestUtf8(RequestId);
 	return CopyUtf8(Native->BlaziumAPI_SetItemStats(ItemUtf8.Get(), StatsUtf8.Get(), RequestUtf8.Get()));
+#endif
 }
 
 FString FBlaziumApi::UseItem(const FString& ItemId, const FString& RequestId)
 {
+#if BLAZIUM_WEB
+	(void)ItemId;
+	(void)RequestId;
+	return WebCall(TEXT("UseItem"));
+#else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
@@ -657,10 +830,17 @@ FString FBlaziumApi::UseItem(const FString& ItemId, const FString& RequestId)
 	const FUtf8Arg ItemUtf8(ItemId);
 	const FUtf8Arg RequestUtf8(RequestId);
 	return CopyUtf8(Native->BlaziumAPI_UseItem(ItemUtf8.Get(), RequestUtf8.Get()));
+#endif
 }
 
 FString FBlaziumApi::ServerUnlockAchievement(const FString& ServerKey, const FString& UserUid, const FString& Slug)
 {
+#if BLAZIUM_WEB
+	(void)ServerKey;
+	(void)UserUid;
+	(void)Slug;
+	return WebCall(TEXT("ServerUnlockAchievement"));
+#else
 	if (Mode != EMode::Server || Native == nullptr)
 	{
 		return FString();
@@ -669,10 +849,18 @@ FString FBlaziumApi::ServerUnlockAchievement(const FString& ServerKey, const FSt
 	const FUtf8Arg UserUtf8(UserUid);
 	const FUtf8Arg SlugUtf8(Slug);
 	return CopyUtf8(Native->BlaziumGameServer_UnlockAchievement(KeyUtf8.Get(), UserUtf8.Get(), SlugUtf8.Get()));
+#endif
 }
 
 FString FBlaziumApi::ServerSetStat(const FString& ServerKey, const FString& UserUid, const FString& Slug, int64 Value)
 {
+#if BLAZIUM_WEB
+	(void)ServerKey;
+	(void)UserUid;
+	(void)Slug;
+	(void)Value;
+	return WebCall(TEXT("ServerSetStat"));
+#else
 	if (Mode != EMode::Server || Native == nullptr)
 	{
 		return FString();
@@ -681,10 +869,17 @@ FString FBlaziumApi::ServerSetStat(const FString& ServerKey, const FString& User
 	const FUtf8Arg UserUtf8(UserUid);
 	const FUtf8Arg SlugUtf8(Slug);
 	return CopyUtf8(Native->BlaziumGameServer_SetStat(KeyUtf8.Get(), UserUtf8.Get(), SlugUtf8.Get(), Value));
+#endif
 }
 
 FString FBlaziumApi::ServerRecordEvent(const FString& ServerKey, const FString& UserUid, const FString& Name)
 {
+#if BLAZIUM_WEB
+	(void)ServerKey;
+	(void)UserUid;
+	(void)Name;
+	return WebCall(TEXT("ServerRecordEvent"));
+#else
 	if (Mode != EMode::Server || Native == nullptr)
 	{
 		return FString();
@@ -693,10 +888,16 @@ FString FBlaziumApi::ServerRecordEvent(const FString& ServerKey, const FString& 
 	const FUtf8Arg UserUtf8(UserUid);
 	const FUtf8Arg NameUtf8(Name);
 	return CopyUtf8(Native->BlaziumGameServer_RecordEvent(KeyUtf8.Get(), UserUtf8.Get(), NameUtf8.Get()));
+#endif
 }
 
 FString FBlaziumApi::ServerProgressRead(const FString& ServerKey, const FString& UserUid)
 {
+#if BLAZIUM_WEB
+	(void)ServerKey;
+	(void)UserUid;
+	return WebCall(TEXT("ServerProgressRead"));
+#else
 	if (Mode != EMode::Server || Native == nullptr)
 	{
 		return FString();
@@ -704,68 +905,96 @@ FString FBlaziumApi::ServerProgressRead(const FString& ServerKey, const FString&
 	const FUtf8Arg KeyUtf8(ServerKey);
 	const FUtf8Arg UserUtf8(UserUid);
 	return CopyUtf8(Native->BlaziumAPI_ServerProgressRead(KeyUtf8.Get(), UserUtf8.Get()));
+#endif
 }
 
 FString FBlaziumApi::CreateLobby(const FString& LobbyType)
 {
+#if BLAZIUM_WEB
+	return WebCall(TEXT("CreateLobby"), WebField(TEXT("lobby_type"), LobbyType));
+#else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
 	}
 	const FUtf8Arg TypeUtf8(LobbyType);
 	return CopyUtf8(Native->BlaziumAPI_CreateLobby(TypeUtf8.Get()));
+#endif
 }
 
 FString FBlaziumApi::JoinLobby(const FString& LobbyId)
 {
+#if BLAZIUM_WEB
+	return WebCall(TEXT("JoinLobby"), WebField(TEXT("lobby_id"), LobbyId));
+#else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
 	}
 	const FUtf8Arg IdUtf8(LobbyId);
 	return CopyUtf8(Native->BlaziumAPI_JoinLobby(IdUtf8.Get()));
+#endif
 }
 
 FString FBlaziumApi::LobbyStatus(const FString& LobbyId)
 {
+#if BLAZIUM_WEB
+	return WebCall(TEXT("LobbyStatus"), WebField(TEXT("lobby_id"), LobbyId));
+#else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
 	}
 	const FUtf8Arg IdUtf8(LobbyId);
 	return CopyUtf8(Native->BlaziumAPI_LobbyStatus(IdUtf8.Get()));
+#endif
 }
 
 FString FBlaziumApi::FetchIce(const FString& SessionId)
 {
+#if BLAZIUM_WEB
+	return WebCall(TEXT("FetchIce"), WebField(TEXT("session_id"), SessionId));
+#else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
 	}
 	const FUtf8Arg SessionUtf8(SessionId);
 	return CopyUtf8(Native->BlaziumAPI_FetchIce(SessionUtf8.Get()));
+#endif
 }
 
 FString FBlaziumApi::LobbySeat()
 {
+#if BLAZIUM_WEB
+	return WebCall(TEXT("LobbySeat"));
+#else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
 	}
 	return CopyUtf8(Native->BlaziumAPI_LobbySeat());
+#endif
 }
 
 FString FBlaziumApi::LeaveLobby()
 {
+#if BLAZIUM_WEB
+	return WebCall(TEXT("LeaveLobby"));
+#else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
 	}
 	return CopyUtf8(Native->BlaziumAPI_LeaveLobby());
+#endif
 }
 
 FString FBlaziumApi::RequestToken(const FString& Audience)
 {
+#if BLAZIUM_WEB
+	return FBlaziumWebBackend::Get().RequestToken(Audience);
+#else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString(TEXT("{\"ok\":false,\"code\":\"no_host\",\"error\":\"Blazium is not initialized\"}"));
@@ -776,10 +1005,14 @@ FString FBlaziumApi::RequestToken(const FString& Audience)
 	}
 	const FUtf8Arg AudienceUtf8(Audience);
 	return CopyUtf8(Native->BlaziumAPI_RequestToken(AudienceUtf8.Get()));
+#endif
 }
 
 void FBlaziumApi::ForgetTokens()
 {
+#if BLAZIUM_WEB
+	FBlaziumWebBackend::Get().ForgetTokens();
+#endif
 	if (Mode == EMode::Client && Native != nullptr && Native->BlaziumAPI_ForgetTokens != nullptr)
 	{
 		Native->BlaziumAPI_ForgetTokens();
@@ -800,52 +1033,162 @@ FString NoStandalone(bool bInitialized)
 // UBlaziumPlayerSession instead, which needs only the HTTP module.
 FString FBlaziumApi::StartLogin()
 {
-	if (Mode != EMode::Client || Native == nullptr) { return NoStandalone(false); }
-	if (Native->BlaziumAPI_StartLogin == nullptr) { return NoStandalone(true); }
-	return CopyUtf8(Native->BlaziumAPI_StartLogin());
+#if BLAZIUM_WEB
+	return WebCall(TEXT("StartLogin"), TEXT("{\"reason\":\"\"}"));
+#else
+	if (Mode == EMode::Client && Native != nullptr && Native->BlaziumAPI_StartLogin != nullptr)
+	{
+		return CopyUtf8(Native->BlaziumAPI_StartLogin());
+	}
+	if (Mode == EMode::Client && Native != nullptr)
+	{
+		return NoStandalone(true);
+	}
+	if (UBlaziumPlayerSession* Session = UBlaziumPlayerSession::Active())
+	{
+		Session->StartSignIn();
+		return FString::Printf(TEXT("{\"ok\":true,\"state\":\"starting\",\"login_url\":\"%s\",\"user_code\":\"%s\"}"), *FBlaziumWebBackend::EscapeJson(Session->GetLoginUrl()), *FBlaziumWebBackend::EscapeJson(Session->GetUserCode()));
+	}
+	return NoStandalone(false);
+#endif
 }
 
 FString FBlaziumApi::LoginState()
 {
-	if (Mode != EMode::Client || Native == nullptr) { return NoStandalone(false); }
+#if BLAZIUM_WEB
+	return WebCall(TEXT("LoginState"));
+#else
+	if (Mode != EMode::Client || Native == nullptr)
+	{
+		if (UBlaziumPlayerSession* Session = UBlaziumPlayerSession::Active())
+		{
+			return FString::Printf(TEXT("{\"ok\":true,\"state\":\"%d\",\"login_url\":\"%s\",\"user_code\":\"%s\",\"signed_in\":%s}"),
+				static_cast<int32>(Session->GetState()), *FBlaziumWebBackend::EscapeJson(Session->GetLoginUrl()), *FBlaziumWebBackend::EscapeJson(Session->GetUserCode()), Session->IsSignedIn() ? TEXT("true") : TEXT("false"));
+		}
+		return NoStandalone(false);
+	}
 	if (Native->BlaziumAPI_LoginState == nullptr) { return NoStandalone(true); }
 	return CopyUtf8(Native->BlaziumAPI_LoginState());
+#endif
 }
 
 FString FBlaziumApi::CancelLogin()
 {
-	if (Mode != EMode::Client || Native == nullptr) { return NoStandalone(false); }
+#if BLAZIUM_WEB
+	return WebCall(TEXT("CancelLogin"));
+#else
+	if (Mode != EMode::Client || Native == nullptr)
+	{
+		if (UBlaziumPlayerSession* Session = UBlaziumPlayerSession::Active())
+		{
+			Session->CancelSignIn();
+			return TEXT("{\"ok\":true,\"state\":\"cancelled\"}");
+		}
+		return NoStandalone(false);
+	}
 	if (Native->BlaziumAPI_CancelLogin == nullptr) { return NoStandalone(true); }
 	return CopyUtf8(Native->BlaziumAPI_CancelLogin());
+#endif
 }
 
 FString FBlaziumApi::Logout()
 {
-	if (Mode != EMode::Client || Native == nullptr) { return NoStandalone(false); }
+#if BLAZIUM_WEB
+	return WebCall(TEXT("Logout"));
+#else
+	if (Mode != EMode::Client || Native == nullptr)
+	{
+		if (UBlaziumPlayerSession* Session = UBlaziumPlayerSession::Active())
+		{
+			Session->SignOut();
+			return TEXT("{\"ok\":true}");
+		}
+		return NoStandalone(false);
+	}
 	if (Native->BlaziumAPI_Logout == nullptr) { return NoStandalone(true); }
 	return CopyUtf8(Native->BlaziumAPI_Logout());
+#endif
 }
 
 FString FBlaziumApi::ExportSession()
 {
-	if (Mode != EMode::Client || Native == nullptr) { return NoStandalone(false); }
+#if BLAZIUM_WEB
+	return WebCall(TEXT("ExportSession"));
+#else
+	if (Mode != EMode::Client || Native == nullptr)
+	{
+		if (UBlaziumPlayerSession* Session = UBlaziumPlayerSession::Active())
+		{
+			return Session->ExportSession();
+		}
+		return NoStandalone(false);
+	}
 	if (Native->BlaziumAPI_ExportSession == nullptr) { return NoStandalone(true); }
 	return CopyUtf8(Native->BlaziumAPI_ExportSession());
+#endif
 }
 
 FString FBlaziumApi::RestoreSession(const FString& Session)
 {
+#if BLAZIUM_WEB
+	(void)Session;
+	return WebCall(TEXT("RestoreSession"));
+#else
 	if (Mode != EMode::Client || Native == nullptr) { return NoStandalone(false); }
 	if (Native->BlaziumAPI_RestoreSession == nullptr) { return NoStandalone(true); }
 	const FUtf8Arg SessionUtf8(Session);
 	return CopyUtf8(Native->BlaziumAPI_RestoreSession(SessionUtf8.Get()));
+#endif
 }
 
 FString FBlaziumApi::VerifyPlayer(const FString& ServerKey, const FString& PlayerToken)
 {
+#if BLAZIUM_WEB
+	(void)ServerKey;
+	(void)PlayerToken;
+	return WebCall(TEXT("VerifyPlayer"));
+#else
 	if (Mode != EMode::Server || Native == nullptr) { return NoStandalone(false); }
 	if (Native->BlaziumGameServer_VerifyPlayer == nullptr) { return NoStandalone(true); }
 	const FUtf8Arg KeyUtf8(ServerKey);
 	const FUtf8Arg TokenUtf8(PlayerToken);
 	return CopyUtf8(Native->BlaziumGameServer_VerifyPlayer(KeyUtf8.Get(), TokenUtf8.Get()));
+#endif
+}
+
+void FBlaziumApi::SetDiscordApplicationId(const FString& ApplicationId)
+{
+	FBlaziumWebBackend::Get().SetApplicationId(ApplicationId);
+}
+
+FString FBlaziumApi::SendAction(const FString& PayloadJson)
+{
+	return FBlaziumWebBackend::Get().Dispatch(TEXT("SendAction"), PayloadJson.IsEmpty() ? FString(TEXT("{}")) : PayloadJson);
+}
+
+FString FBlaziumApi::StartGame()
+{
+	return FBlaziumWebBackend::Get().Dispatch(TEXT("StartGame"), TEXT("{}"));
+}
+
+FString FBlaziumApi::SetReady(bool bReady)
+{
+	(void)bReady;
+	return FBlaziumWebBackend::Get().Dispatch(TEXT("SetReady"), TEXT("{}"));
+}
+
+FString FBlaziumApi::Kick(const FString& PeerId)
+{
+	(void)PeerId;
+	return FBlaziumWebBackend::Get().Dispatch(TEXT("Kick"), TEXT("{}"));
+}
+
+FString FBlaziumApi::SendChat(const FString& Text)
+{
+	return FBlaziumWebBackend::Get().Dispatch(TEXT("SendChat"), FString(TEXT("{\"text\":\"")) + FBlaziumWebBackend::EscapeJson(Text) + TEXT("\"}"));
+}
+
+FString FBlaziumApi::GetLobbyData()
+{
+	return FBlaziumWebBackend::Get().Dispatch(TEXT("GetLobbyData"), TEXT("{}"));
 }

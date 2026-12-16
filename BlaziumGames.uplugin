@@ -14,7 +14,7 @@
       "Name": "BlaziumGames",
       "Type": "Runtime",
       "LoadingPhase": "Default",
-      "PlatformAllowList": ["Win64", "Linux", "LinuxArm64", "Mac", "Android", "IOS"]
+      "PlatformAllowList": ["Win64", "Linux", "LinuxArm64", "Mac", "Android", "IOS", "HTML5", "WebGPU"]
     }
   ]
 }

@@ -130,9 +130,31 @@ if "Idempotency-Key" not in sapi_cpp or "ForgetTokens" not in sapi_cpp:
 if '"HTTP"' not in build:
     print("the HTTP module is not a dependency")
     sys.exit(1)
-if "Token" in Path("Source/BlaziumGames/Public/BlaziumBlueprintLibrary.h").read_text(encoding="utf-8"):
+bp = Path("Source/BlaziumGames/Public/BlaziumBlueprintLibrary.h").read_text(encoding="utf-8")
+# RequestToken returns the host envelope. A raw GetToken node must not be a Blueprint value.
+if re.search(r"static\s+FString\s+GetToken\s*\(", bp):
     print("a token must not be a Blueprint value")
     sys.exit(1)
+for name in (
+    "RequestToken",
+    "ForgetTokens",
+    "StartLogin",
+    "LoginState",
+    "CancelLogin",
+    "Logout",
+    "ExportSession",
+    "RestoreSession",
+    "SetDiscordApplicationId",
+    "SendAction",
+    "StartGame",
+    "SetReady",
+    "Kick",
+    "SendChat",
+    "GetLobbyData",
+):
+    if name not in bp:
+        print("missing blueprint node " + name)
+        sys.exit(1)
 
 player_h = Path("Source/BlaziumGames/Public/BlaziumPlayerSession.h").read_text(encoding="utf-8")
 player_cpp = Path("Source/BlaziumGames/Private/BlaziumPlayerSession.cpp").read_text(encoding="utf-8")
@@ -158,5 +180,119 @@ if "BlaziumPlayerSession" not in sapi_cpp or "SendWithToken" not in sapi_cpp:
     sys.exit(1)
 if '"Json"' not in build:
     print("the Json module is not a dependency")
+    sys.exit(1)
+
+# In-page web backend. The DLL export list above is unchanged.
+web_cpp = Path("Source/BlaziumGames/Private/BlaziumWebBackend.cpp").read_text(encoding="utf-8")
+rows = re.findall(
+    r'\{\s*TEXT\("([^"]+)"\)\s*,\s*EBlaziumWebRoute::(\w+)\s*,\s*TEXT\("([^"]*)"\)\s*\}',
+    web_cpp,
+)
+found = {}
+for name, kind, call in rows:
+    if name in found:
+        print("duplicate web dispatch name " + name)
+        sys.exit(1)
+    found[name] = (kind, call)
+expected = {
+    "CallLogic": ("Call", "sapi.call"),
+    "CreateLobby": ("Call", "lobby.token"),
+    "JoinLobby": ("Call", "lobby.token"),
+    "LobbyStatus": ("Call", "lobby.config"),
+    "LobbySeat": ("Call", "lobby.config"),
+    "FetchIce": ("Call", "lobby.iceServers"),
+    "LeaveLobby": ("Call", "lobby.forget"),
+    "SendAction": ("Call", "lobby.send"),
+    "StartGame": ("Call", "lobby.start"),
+    "SetReady": ("Call", "lobby.ready"),
+    "Kick": ("Call", "lobby.kick"),
+    "SendChat": ("Call", "lobby.chat"),
+    "GetLobbyData": ("Call", "lobby.data"),
+    "SignInWithSteamTicket": ("Unsupported", ""),
+    "GetSteamId": ("Unsupported", ""),
+    "GetSteamExpires": ("Unsupported", ""),
+    "ServerInit": ("Unsupported", ""),
+    "ServerShutdown": ("Unsupported", ""),
+    "ServerLogOn": ("Unsupported", ""),
+    "ServerLogOff": ("Unsupported", ""),
+    "IsServerLoggedOn": ("Unsupported", ""),
+    "GetServerId": ("Unsupported", ""),
+    "ServerUnlockAchievement": ("Unsupported", ""),
+    "ServerSetStat": ("Unsupported", ""),
+    "ServerRecordEvent": ("Unsupported", ""),
+    "ServerProgressRead": ("Unsupported", ""),
+    "VerifyPlayer": ("Unsupported", ""),
+    "StartLogin": ("Call", "auth.promptSignIn"),
+    "LoginState": ("Call", "auth.getState"),
+    "RestoreSession": ("Call", "auth.getState"),
+    "CancelLogin": ("Unsupported", ""),
+    "Logout": ("Call", "auth.logout"),
+    "ReportBug": ("Call", "bugs.report"),
+    "BugNotices": ("Call", "bugs.notices"),
+    "AckBugNotices": ("Call", "bugs.ack"),
+    "Ownership": ("Call", "player.ownership"),
+    "UnlockAchievement": ("Call", "player.achievement"),
+    "SetStat": ("Call", "player.stat"),
+    "RecordEvent": ("Call", "player.event"),
+    "RecordStandardEvents": ("Call", "player.events"),
+    "Progress": ("Call", "player.progress"),
+    "SetPresence": ("Call", "social.setPresence"),
+    "PatchNotices": ("Call", "patches.notices"),
+    "AckPatchNotices": ("Call", "patches.ack"),
+    "TransferItem": ("Call", "player.transfer"),
+    "RequestChat": ("Call", "chat.token"),
+    "ExportSession": ("Unsupported", ""),
+    "RequestToken": ("Token", ""),
+    "ForgetTokens": ("Local", ""),
+    "GetToken": ("Token", ""),
+}
+if found != expected:
+    print("web dispatch table mismatch")
+    missing = sorted(set(expected) - set(found))
+    extra = sorted(set(found) - set(expected))
+    differ = sorted(name for name in set(expected) & set(found) if found[name] != expected[name])
+    if missing:
+        print("missing " + ", ".join(missing))
+    if extra:
+        print("extra " + ", ".join(extra))
+    if differ:
+        print("differ " + ", ".join(differ))
+    sys.exit(1)
+if 'return Audience == TEXT("sapi") || Audience == TEXT("lobby");' not in web_cpp:
+    print("web audiences must be only sapi and lobby")
+    sys.exit(1)
+if ".discordsays.com/.proxy/blazium/token" not in web_cpp or 'TEXT("/blazium/token")' not in web_cpp or "NO_HOST" not in web_cpp:
+    print("web token url is not the play proxy")
+    sys.exit(1)
+js = Path("Web/blazium_bridge.js").read_text(encoding="utf-8")
+if "window.Blazium" not in js or "godotCall" not in js or "/blazium/token" not in js:
+    print("web bridge does not call the host")
+    sys.exit(1)
+for banned in (
+    "https://api.blazium.online",
+    "https://sapi.blazium.online",
+    "https://login.blazium.online",
+    "wss://lobby.blazium.online",
+    "https://stun.blazium.online",
+):
+    if banned in js:
+        print("web bridge names a direct origin")
+        sys.exit(1)
+plugin = Path("BlaziumGames.uplugin").read_text(encoding="utf-8")
+for name in ("Win64", "Linux", "LinuxArm64", "Mac", "Android", "IOS", "HTML5", "WebGPU"):
+    if '"' + name + '"' not in plugin:
+        print("platform allow list missing " + name)
+        sys.exit(1)
+if "BLAZIUM_WEB=1" not in build or '"HTML5"' not in build or '"WebGPU"' not in build:
+    print("web builds do not define BLAZIUM_WEB")
+    sys.exit(1)
+if "blazium_bridge.js" not in build:
+    print("web bridge is not staged")
+    sys.exit(1)
+if "BLAZIUM_WEB" not in player_cpp or 'TEXT("GetToken")' not in player_cpp or "IsClientSession" not in player_cpp:
+    print("GetToken does not use the web token endpoint when there is no DLL session")
+    sys.exit(1)
+if "BLAZIUM_WEB" not in sapi_cpp or "CallMapped" not in sapi_cpp or 'TEXT("CallLogic")' not in sapi_cpp:
+    print("CallLogic does not use the web host")
     sys.exit(1)
 print("unreal contract ok")

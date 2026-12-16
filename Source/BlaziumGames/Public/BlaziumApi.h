@@ -61,6 +61,18 @@ public:
 	FString LobbySeat();
 	FString LeaveLobby();
 
+	// Live lobby sockets (send action, start game, ready, kick, chat, get lobby data) are not
+	// available on an in-page build. Each returns NOT_SUPPORTED there.
+	FString SendAction(const FString& PayloadJson);
+	FString StartGame();
+	FString SetReady(bool bReady);
+	FString Kick(const FString& PeerId);
+	FString SendChat(const FString& Text);
+	FString GetLobbyData();
+
+	// Discord activity id. When set, an in-page build posts tokens through that activity's proxy.
+	void SetDiscordApplicationId(const FString& ApplicationId);
+
 	// Asks the host for a short-lived token for this game. Audience is "sapi" or "lobby". Returns the JSON reply
 	// ({"ok":true,"token":...} or {"ok":false,"code":...}). Needs SDK 2.1.0 or newer; an older library returns sdk_too_old.
 	// The token is a secret: never log it or save it.

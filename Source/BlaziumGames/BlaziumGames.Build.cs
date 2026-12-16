@@ -24,5 +24,13 @@ public class BlaziumGames : ModuleRules
 		{
 			RuntimeDependencies.Add("$(PluginDir)/Binaries/" + Target.Platform.ToString() + "/libblazium_api.so");
 		}
+		string PlatformName = Target.Platform.ToString();
+		if (PlatformName == "HTML5" || PlatformName == "WebGPU")
+		{
+			PublicDefinitions.Add("BLAZIUM_WEB=1");
+			string Bridge = System.IO.Path.GetFullPath(System.IO.Path.Combine(ModuleDirectory, "..", "..", "Web", "blazium_bridge.js")).Replace('\\', '/');
+			PublicAdditionalLibraries.Add(Bridge);
+			RuntimeDependencies.Add("$(PluginDir)/Web/blazium_bridge.js");
+		}
 	}
 }

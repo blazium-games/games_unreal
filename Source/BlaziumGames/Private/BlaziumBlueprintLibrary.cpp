@@ -208,6 +208,81 @@ FString UBlaziumBlueprintLibrary::LeaveLobby()
 	return FBlaziumApi::Get().LeaveLobby();
 }
 
+FString UBlaziumBlueprintLibrary::SendAction(const FString& PayloadJson)
+{
+	return FBlaziumApi::Get().SendAction(PayloadJson);
+}
+
+FString UBlaziumBlueprintLibrary::StartGame()
+{
+	return FBlaziumApi::Get().StartGame();
+}
+
+FString UBlaziumBlueprintLibrary::SetReady(bool bReady)
+{
+	return FBlaziumApi::Get().SetReady(bReady);
+}
+
+FString UBlaziumBlueprintLibrary::Kick(const FString& PeerId)
+{
+	return FBlaziumApi::Get().Kick(PeerId);
+}
+
+FString UBlaziumBlueprintLibrary::SendChat(const FString& Text)
+{
+	return FBlaziumApi::Get().SendChat(Text);
+}
+
+FString UBlaziumBlueprintLibrary::GetLobbyData()
+{
+	return FBlaziumApi::Get().GetLobbyData();
+}
+
+void UBlaziumBlueprintLibrary::SetDiscordApplicationId(const FString& ApplicationId)
+{
+	FBlaziumApi::Get().SetDiscordApplicationId(ApplicationId);
+}
+
+FString UBlaziumBlueprintLibrary::RequestToken(const FString& Audience)
+{
+	return FBlaziumApi::Get().RequestToken(Audience);
+}
+
+void UBlaziumBlueprintLibrary::ForgetTokens()
+{
+	FBlaziumApi::Get().ForgetTokens();
+}
+
+FString UBlaziumBlueprintLibrary::StartLogin()
+{
+	return FBlaziumApi::Get().StartLogin();
+}
+
+FString UBlaziumBlueprintLibrary::LoginState()
+{
+	return FBlaziumApi::Get().LoginState();
+}
+
+FString UBlaziumBlueprintLibrary::CancelLogin()
+{
+	return FBlaziumApi::Get().CancelLogin();
+}
+
+FString UBlaziumBlueprintLibrary::Logout()
+{
+	return FBlaziumApi::Get().Logout();
+}
+
+FString UBlaziumBlueprintLibrary::ExportSession()
+{
+	return FBlaziumApi::Get().ExportSession();
+}
+
+FString UBlaziumBlueprintLibrary::RestoreSession(const FString& Session)
+{
+	return FBlaziumApi::Get().RestoreSession(Session);
+}
+
 EBlaziumInitResult UBlaziumBlueprintLibrary::ServerInit(int32 GamePort, const FString& Version, FString& OutError)
 {
 	return FBlaziumApi::Get().InitServer(GamePort, Version, OutError);
