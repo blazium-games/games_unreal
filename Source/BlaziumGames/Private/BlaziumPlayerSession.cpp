@@ -1,5 +1,7 @@
 #include "BlaziumPlayerSession.h"
 
+#include "BlaziumApi.h"
+#include "BlaziumWebBackend.h"
 #include "HttpModule.h"
 #include "Interfaces/IHttpResponse.h"
 #include "Dom/JsonObject.h"
@@ -932,6 +934,41 @@ void UBlaziumPlayerSession::GetToken(const FString& Audience, TFunction<void(boo
 		Done(false, FString(), TEXT("bad_audience"));
 		return;
 	}
+#if BLAZIUM_WEB
+	// No native library on an in-page build: the play origin posts /blazium/token.
+	if (!FBlaziumApi::Get().IsClientSession())
+	{
+		if (Want != TEXT("sapi") && Want != TEXT("lobby"))
+		{
+			Done(false, FString(), TEXT("bad_audience"));
+			return;
+		}
+		const FString Reply = FBlaziumWebBackend::Get().Dispatch(TEXT("GetToken"), TEXT("{\"audience\":\"") + Want + TEXT("\"}"));
+		const TSharedPtr<FJsonObject> Object = ParseObject(Reply);
+		FString Token;
+		if (Object.IsValid() && ValueText(Object, TEXT("token"), Token) && !Token.IsEmpty())
+		{
+			FString OkText;
+			if (!ValueText(Object, TEXT("ok"), OkText) || OkText == TEXT("true"))
+			{
+				Done(true, Token, FString());
+				return;
+			}
+		}
+		FString Code;
+		if (Object.IsValid())
+		{
+			ValueText(Object, TEXT("code"), Code);
+			const TSharedPtr<FJsonObject>* Err = nullptr;
+			if (Code.IsEmpty() && Object->TryGetObjectField(TEXT("error"), Err) && Err != nullptr && Err->IsValid())
+			{
+				ValueText(*Err, TEXT("code"), Code);
+			}
+		}
+		Done(false, FString(), Code.IsEmpty() ? FString(TEXT("NO_HOST")) : Code);
+		return;
+	}
+#endif
 	if (Session.IsEmpty())
 	{
 		Done(false, FString(), TEXT("not_logged_on"));

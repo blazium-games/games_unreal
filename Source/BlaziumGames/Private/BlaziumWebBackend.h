@@ -1,0 +1,75 @@
+#pragma once
+
+#include "CoreMinimal.h"
+
+#ifndef BLAZIUM_WEB
+#define BLAZIUM_WEB 0
+#endif
+
+// In-page backend for HTML5 and WebGPU. Win64 and Linux keep the native library.
+// godotCall names and the token POST live in the dispatch table in the cpp.
+class FBlaziumWebBackend
+{
+public:
+	static FBlaziumWebBackend& Get();
+
+	// https://{app_id}.discordsays.com/.proxy/blazium/token when an application id is set,
+	// otherwise the https origin plus /blazium/token. Empty when there is no usable host.
+	static FString TokenUrl(const FString& Origin, const FString& ApplicationId);
+	// Only "sapi" and "lobby".
+	static bool AllowedAudience(const FString& Audience);
+	static FString EscapeJson(const FString& Value);
+
+	void SetApplicationId(const FString& ApplicationId);
+	bool HasHost() const;
+	FString Dispatch(const FString& ApiName, const FString& ParamsJson);
+	FString RequestToken(const FString& Audience);
+	void ForgetTokens();
+	void CallMapped(const FString& ApiName, const FString& ParamsJson, TFunction<void(const FString&)> Done);
+	void Complete(int32 RequestId, const FString& Reply);
+
+private:
+	FBlaziumWebBackend() = default;
+	FBlaziumWebBackend(const FBlaziumWebBackend&) = delete;
+	FBlaziumWebBackend& operator=(const FBlaziumWebBackend&) = delete;
+
+	static FString Fail(const FString& Code, const FString& Message);
+	static FString SanitizeAppId(const FString& ApplicationId);
+	static FString ApplicationIdFromHost(const FString& HostName);
+	static FString AudienceFrom(const FString& ParamsJson);
+
+	FString EffectiveAppId() const;
+	FString ReadOrigin() const;
+	FString ReadHostName() const;
+	FString PostToken(const FString& Url, const FString& Audience) const;
+	FString BeginCall(const TCHAR* Godot, const FString& Params);
+	FString CallAsync(const FString& Method, const FString& Params, const FString& Key, TFunction<void(const FString&)> UserDone);
+
+	struct FWebToken
+	{
+		FString Token;
+		int64 Until = 0;
+		int32 ExpiresIn = 0;
+	};
+
+	struct FPendingCall
+	{
+		int32 Id = 0;
+		TFunction<void(const FString&)> Run;
+	};
+
+	struct FGate
+	{
+		bool bInside = true;
+		bool bDone = false;
+		FString Reply;
+	};
+
+	FString StoredAppId;
+	int32 Epoch = 1;
+	int32 NextId = 1;
+	TMap<FString, FWebToken> Tokens;
+	TMap<FString, FString> Replies;
+	TSet<FString> InFlight;
+	TArray<FPendingCall> Pending;
+};
