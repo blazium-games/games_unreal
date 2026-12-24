@@ -25,6 +25,16 @@ public:
 	FString Dispatch(const FString& ApiName, const FString& ParamsJson);
 	FString RequestToken(const FString& Audience);
 	void ForgetTokens();
+	// One call sends one event. The same event twice in a row is two events, not a read of the first reply.
+	FString RecordEvent(const FString& Name, const FString& FieldsJson);
+	// session_start for the build the page is running. The ids are kept for the run, so a repeated
+	// call reads the reply or sends the same event again, which the service stores once.
+	FString RecordStandardEvents(const FString& BuildId);
+	static FString FieldsUnsupported();
+#if WITH_DEV_AUTOMATION_TESTS
+	// Stands in for window.Blazium: method, params, request id. Answer with Complete.
+	static TFunction<void(const FString&, const FString&, int32)> TestHost;
+#endif
 	void CallMapped(const FString& ApiName, const FString& ParamsJson, TFunction<void(const FString&)> Done);
 	void Complete(int32 RequestId, const FString& Reply);
 
@@ -66,6 +76,11 @@ private:
 	};
 
 	FString StoredAppId;
+	// This run's session_start.
+	FString LaunchRequestId;
+	FString LaunchEventId;
+	FString LaunchSessionId;
+	int64 LaunchTime = 0;
 	int32 Epoch = 1;
 	int32 NextId = 1;
 	TMap<FString, FWebToken> Tokens;

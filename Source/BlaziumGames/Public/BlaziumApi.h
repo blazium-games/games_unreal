@@ -38,7 +38,10 @@ public:
 	FString Ownership(const FString& Edition, const FString& ListingUid);
 	FString UnlockAchievement(const FString& Slug);
 	FString SetStat(const FString& Slug, int64 Value);
-	FString RecordEvent(const FString& Name);
+	// FieldsJson is a JSON object, such as {"score":1200}, of at most 4 KiB. The desktop library cannot
+	// send fields yet, so there a call with fields is refused.
+	FString RecordEvent(const FString& Name, const FString& FieldsJson = FString());
+	// Records session_start. In the browser it is anonymous and DeviceUid is not sent.
 	FString RecordStandardEvents(const FString& BuildId, const FString& DeviceUid);
 	FString Progress();
 	FString SetPresence(const FString& Status);

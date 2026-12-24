@@ -264,6 +264,15 @@ if 'return Audience == TEXT("sapi") || Audience == TEXT("lobby");' not in web_cp
 if ".discordsays.com/.proxy/blazium/token" not in web_cpp or 'TEXT("/blazium/token")' not in web_cpp or "NO_HOST" not in web_cpp:
     print("web token url is not the play proxy")
     sys.exit(1)
+record = api.split("FString FBlaziumApi::RecordEvent(", 1)[1].split("FString FBlaziumApi::Progress()", 1)[0]
+if 'TEXT("name")' in record or "Get().RecordEvent(Name, FieldsJson)" not in record or "Get().RecordStandardEvents(BuildId)" not in record:
+    print("web events do not use the event message")
+    sys.exit(1)
+launch = web_cpp.split("FBlaziumWebBackend::RecordEvent(", 1)[1].split("FBlaziumWebBackend::Dispatch(", 1)[0]
+for key in ("event", "fields", "launch_batch", "partial", "request_id", "build_id", "events", "event_id", "session_id", "client_time"):
+    if 'TEXT("' + key + '")' not in launch:
+        print("web event message is missing " + key)
+        sys.exit(1)
 js = Path("Web/blazium_bridge.js").read_text(encoding="utf-8")
 if "window.Blazium" not in js or "godotCall" not in js or "/blazium/token" not in js:
     print("web bridge does not call the host")

@@ -62,7 +62,7 @@ public:
 	static FString SetStat(const FString& Slug, int64 Value);
 
 	UFUNCTION(BlueprintCallable, Category = "Blazium")
-	static FString RecordEvent(const FString& Name);
+	static FString RecordEvent(const FString& Name, const FString& FieldsJson = TEXT(""));
 
 	UFUNCTION(BlueprintCallable, Category = "Blazium")
 	static FString RecordStandardEvents(const FString& BuildId, const FString& DeviceUid);

@@ -1,0 +1,116 @@
+#include "BlaziumWebBackend.h"
+
+#include "Dom/JsonObject.h"
+#include "Misc/AutomationTest.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlaziumWebEventsTest, "Blazium.Web.Events",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+static bool IsHexId(const FString& Value)
+{
+	for (const TCHAR C : Value)
+	{
+		if (!((C >= TEXT('0') && C <= TEXT('9')) || (C >= TEXT('a') && C <= TEXT('f'))))
+		{
+			return false;
+		}
+	}
+	return Value.Len() == 32;
+}
+
+bool FBlaziumWebEventsTest::RunTest(const FString& Parameters)
+{
+	struct FSent
+	{
+		FString Method;
+		FString Params;
+		int32 Id;
+	};
+	TArray<FSent> Sent;
+	FBlaziumWebBackend& Web = FBlaziumWebBackend::Get();
+	Web.ForgetTokens();
+	FBlaziumWebBackend::TestHost = [&Sent](const FString& Method, const FString& Params, int32 Id)
+	{
+		UE_LOG(LogTemp, Display, TEXT("BlaziumWebMessage\t%s\t%s"), *Method, *Params);
+		Sent.Add({ Method, Params, Id });
+	};
+	ON_SCOPE_EXIT
+	{
+		FBlaziumWebBackend::TestHost = nullptr;
+		Web.ForgetTokens();
+	};
+	const auto Parse = [](const FString& Json)
+	{
+		TSharedPtr<FJsonObject> Object;
+		FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json), Object);
+		return Object.IsValid() ? Object : MakeShared<FJsonObject>();
+	};
+
+	TestTrue(TEXT("the page answers later"), Web.RecordEvent(TEXT("level_1"), FString()).Contains(TEXT("TIMEOUT")));
+	if (!TestEqual(TEXT("one event sent"), Sent.Num(), 1))
+	{
+		return false;
+	}
+	TestEqual(TEXT("event method"), Sent[0].Method, FString(TEXT("player.event")));
+	TestEqual(TEXT("event message"), Sent[0].Params, FString(TEXT("{\"event\":\"level_1\"}")));
+	Web.RecordEvent(TEXT("level_1"), FString());
+	TestEqual(TEXT("the same event is sent while the first waits"), Sent.Num(), 2);
+	Web.Complete(Sent[0].Id, TEXT("{\"ok\":true}"));
+	Web.Complete(Sent[1].Id, TEXT("{\"ok\":true}"));
+	Web.RecordEvent(TEXT("level_1"), FString());
+	TestEqual(TEXT("the same event is sent after a reply"), Sent.Num(), 3);
+
+	Web.RecordEvent(TEXT("level_complete"), TEXT("{\"score\":1200,\"map\":\"a \\\"b\\\"\"}"));
+	if (!TestEqual(TEXT("event with fields sent"), Sent.Num(), 4))
+	{
+		return false;
+	}
+	const TSharedPtr<FJsonObject> Fields = Parse(Sent[3].Params)->GetObjectField(TEXT("fields"));
+	TestEqual(TEXT("score"), Fields->GetIntegerField(TEXT("score")), 1200);
+	TestEqual(TEXT("text field"), Fields->GetStringField(TEXT("map")), FString(TEXT("a \"b\"")));
+	for (const TCHAR* Bad : { TEXT("[1]"), TEXT("12"), TEXT("{\"a\":1") })
+	{
+		TestTrue(TEXT("bad fields are refused"), Web.RecordEvent(TEXT("level_complete"), Bad).Contains(TEXT("BAD_REQUEST")));
+	}
+	TestTrue(TEXT("a launch needs a build"), Web.RecordStandardEvents(TEXT(" ")).Contains(TEXT("BAD_REQUEST")));
+	TestEqual(TEXT("refused calls do not reach the page"), Sent.Num(), 4);
+
+	Web.RecordStandardEvents(TEXT("BUILD_UID"));
+	if (!TestEqual(TEXT("launch sent"), Sent.Num(), 5))
+	{
+		return false;
+	}
+	TestEqual(TEXT("launch method"), Sent[4].Method, FString(TEXT("player.events")));
+	TestFalse(TEXT("no device id"), Sent[4].Params.Contains(TEXT("device_uid")));
+	const TSharedPtr<FJsonObject> Batch = Parse(Sent[4].Params);
+	TestTrue(TEXT("launch batch"), Batch->GetBoolField(TEXT("launch_batch")) && Batch->GetBoolField(TEXT("partial")));
+	TestTrue(TEXT("request id"), IsHexId(Batch->GetStringField(TEXT("request_id"))));
+	TestEqual(TEXT("build"), Batch->GetStringField(TEXT("build_id")), FString(TEXT("BUILD_UID")));
+	const TArray<TSharedPtr<FJsonValue>> Events = Batch->GetArrayField(TEXT("events"));
+	if (!TestEqual(TEXT("one launch event"), Events.Num(), 1))
+	{
+		return false;
+	}
+	const TSharedPtr<FJsonObject> Start = Events[0]->AsObject();
+	TestEqual(TEXT("launch event"), Start->GetStringField(TEXT("event")), FString(TEXT("session_start")));
+	TestEqual(TEXT("launch event build"), Start->GetStringField(TEXT("build_id")), FString(TEXT("BUILD_UID")));
+	const FString EventId = Start->GetStringField(TEXT("event_id"));
+	const FString SessionId = Start->GetStringField(TEXT("session_id"));
+	TestTrue(TEXT("launch ids"), IsHexId(EventId) && IsHexId(SessionId) && EventId != SessionId);
+	const int64 Age = FDateTime::UtcNow().ToUnixTimestamp() - static_cast<int64>(Start->GetNumberField(TEXT("client_time")));
+	TestTrue(TEXT("launch time"), Age >= 0 && Age < 60);
+	Web.Complete(Sent[4].Id, TEXT("{\"ok\":true,\"count\":1}"));
+	TestTrue(TEXT("a repeated launch reads the reply"), Web.RecordStandardEvents(TEXT("BUILD_UID")).Contains(TEXT("\"count\":1")));
+	TestEqual(TEXT("reading the reply sends nothing"), Sent.Num(), 5);
+	Web.RecordStandardEvents(TEXT("BUILD_UID"));
+	TestTrue(TEXT("a launch sent again keeps its ids"), Sent.Num() == 6 && Sent[5].Params == Sent[4].Params);
+	Web.RecordStandardEvents(TEXT("OTHER_UID"));
+	TestTrue(TEXT("another build id keeps the ids of the run"), Sent.Num() == 7 && Sent[6].Params == Sent[4].Params.Replace(TEXT("BUILD_UID"), TEXT("OTHER_UID")));
+	return true;
+}
+
+#endif

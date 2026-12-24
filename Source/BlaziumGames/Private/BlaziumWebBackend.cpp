@@ -2,8 +2,11 @@
 
 #include "Async/Async.h"
 #include "Dom/JsonObject.h"
+#include "Misc/Guid.h"
+#include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
 
 #if defined(__EMSCRIPTEN__)
 #include <emscripten.h>
@@ -240,8 +243,18 @@ FString FBlaziumWebBackend::EffectiveAppId() const
 	return ApplicationIdFromHost(ReadHostName());
 }
 
+#if WITH_DEV_AUTOMATION_TESTS
+TFunction<void(const FString&, const FString&, int32)> FBlaziumWebBackend::TestHost;
+#endif
+
 bool FBlaziumWebBackend::HasHost() const
 {
+#if WITH_DEV_AUTOMATION_TESTS
+	if (TestHost)
+	{
+		return true;
+	}
+#endif
 #if BLAZIUM_WEB && defined(__EMSCRIPTEN__)
 	return BlaziumWeb_HasHost() != 0;
 #else
@@ -437,8 +450,13 @@ FString FBlaziumWebBackend::CallAsync(const FString& Method, const FString& Para
 	const FTCHARToUTF8 ParamsUtf8(*Params);
 	BlaziumWeb_GodotCallAsync(MethodUtf8.Get(), ParamsUtf8.Get(), Id);
 #else
-	(void)Method;
-	(void)Params;
+#if WITH_DEV_AUTOMATION_TESTS
+	if (TestHost)
+	{
+		TestHost(Method, Params, Id);
+	}
+	else
+#endif
 	Complete(Id, Fail(TEXT("NO_HOST"), TEXT("window.Blazium is not available")));
 #endif
 	Gate->bInside = false;
@@ -511,6 +529,79 @@ void FBlaziumWebBackend::Complete(int32 RequestId, const FString& Reply)
 		}
 		return;
 	}
+}
+
+static FString CondensedJson(const TSharedRef<FJsonObject>& Object)
+{
+	FString Out;
+	const TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Out);
+	FJsonSerializer::Serialize(Object, Writer);
+	return Out;
+}
+
+static FString RandomId()
+{
+	return FGuid::NewGuid().ToString(EGuidFormats::Digits).ToLower();
+}
+
+FString FBlaziumWebBackend::FieldsUnsupported()
+{
+	return Fail(TEXT("NOT_SUPPORTED"), TEXT("event fields are not available in the desktop library"));
+}
+
+FString FBlaziumWebBackend::RecordEvent(const FString& Name, const FString& FieldsJson)
+{
+	const TSharedRef<FJsonObject> Event = MakeShared<FJsonObject>();
+	Event->SetStringField(TEXT("event"), Name);
+	if (!FieldsJson.TrimStartAndEnd().IsEmpty())
+	{
+		TSharedPtr<FJsonObject> Fields;
+		const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(FieldsJson);
+		if (!FJsonSerializer::Deserialize(Reader, Fields) || !Fields.IsValid())
+		{
+			return Fail(TEXT("BAD_REQUEST"), TEXT("fields must be a JSON object"));
+		}
+		Event->SetObjectField(TEXT("fields"), Fields);
+	}
+	const FBlaziumWebRouteRow* Route = FindRoute(TEXT("RecordEvent"));
+	if (Route == nullptr || !HasHost())
+	{
+		return Fail(TEXT("NO_HOST"), TEXT("window.Blazium is not available"));
+	}
+	const FString Reply = CallAsync(FString(Route->GodotCall), CondensedJson(Event), FString(), TFunction<void(const FString&)>());
+	return Reply.IsEmpty() ? Fail(TEXT("TIMEOUT"), TEXT("the host did not answer")) : Reply;
+}
+
+FString FBlaziumWebBackend::RecordStandardEvents(const FString& BuildId)
+{
+	const FString Build = BuildId.TrimStartAndEnd();
+	if (Build.IsEmpty())
+	{
+		return Fail(TEXT("BAD_REQUEST"), TEXT("build_id is required"));
+	}
+	if (LaunchEventId.IsEmpty())
+	{
+		LaunchRequestId = RandomId();
+		LaunchEventId = RandomId();
+		LaunchSessionId = RandomId();
+		LaunchTime = FDateTime::UtcNow().ToUnixTimestamp();
+	}
+	// The page accepts launch events only as an anonymous partial batch.
+	const TSharedRef<FJsonObject> Start = MakeShared<FJsonObject>();
+	Start->SetStringField(TEXT("event"), TEXT("session_start"));
+	Start->SetStringField(TEXT("build_id"), Build);
+	Start->SetStringField(TEXT("event_id"), LaunchEventId);
+	Start->SetStringField(TEXT("session_id"), LaunchSessionId);
+	Start->SetNumberField(TEXT("client_time"), static_cast<double>(LaunchTime));
+	TArray<TSharedPtr<FJsonValue>> Events;
+	Events.Add(MakeShared<FJsonValueObject>(Start));
+	const TSharedRef<FJsonObject> Batch = MakeShared<FJsonObject>();
+	Batch->SetBoolField(TEXT("launch_batch"), true);
+	Batch->SetBoolField(TEXT("partial"), true);
+	Batch->SetStringField(TEXT("request_id"), LaunchRequestId);
+	Batch->SetStringField(TEXT("build_id"), Build);
+	Batch->SetArrayField(TEXT("events"), Events);
+	return Dispatch(TEXT("RecordStandardEvents"), CondensedJson(Batch));
 }
 
 FString FBlaziumWebBackend::Dispatch(const FString& ApiName, const FString& ParamsJson)

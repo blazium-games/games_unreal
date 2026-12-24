@@ -660,14 +660,18 @@ FString FBlaziumApi::SetStat(const FString& Slug, int64 Value)
 #endif
 }
 
-FString FBlaziumApi::RecordEvent(const FString& Name)
+FString FBlaziumApi::RecordEvent(const FString& Name, const FString& FieldsJson)
 {
 #if BLAZIUM_WEB
-	return WebCall(TEXT("RecordEvent"), WebField(TEXT("name"), Name));
+	return FBlaziumWebBackend::Get().RecordEvent(Name, FieldsJson);
 #else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
+	}
+	if (!FieldsJson.TrimStartAndEnd().IsEmpty())
+	{
+		return FBlaziumWebBackend::FieldsUnsupported();
 	}
 	const FUtf8Arg NameUtf8(Name);
 	return CopyUtf8(Native->BlaziumAPI_RecordEvent(NameUtf8.Get()));
@@ -677,7 +681,7 @@ FString FBlaziumApi::RecordEvent(const FString& Name)
 FString FBlaziumApi::RecordStandardEvents(const FString& BuildId, const FString& DeviceUid)
 {
 #if BLAZIUM_WEB
-	return WebCall(TEXT("RecordStandardEvents"), FString::Printf(TEXT("{\"build_id\":\"%s\",\"device_uid\":\"%s\"}"), *FBlaziumWebBackend::EscapeJson(BuildId), *FBlaziumWebBackend::EscapeJson(DeviceUid)));
+	return FBlaziumWebBackend::Get().RecordStandardEvents(BuildId);
 #else
 	if (Mode != EMode::Client || Native == nullptr)
 	{
