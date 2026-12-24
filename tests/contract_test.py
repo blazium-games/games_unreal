@@ -147,18 +147,30 @@ if '"HTTP"' not in build:
     print("the HTTP module is not a dependency")
     sys.exit(1)
 bp = Path("Source/BlaziumGames/Public/BlaziumBlueprintLibrary.h").read_text(encoding="utf-8")
-# RequestToken returns the host envelope. A raw GetToken node must not be a Blueprint value.
-if re.search(r"static\s+FString\s+GetToken\s*\(", bp):
-    print("a token must not be a Blueprint value")
-    sys.exit(1)
+# A token or a session is a secret for C++ only: no Blueprint function, value or event may carry one.
+SECRET = r"(?!ForgetTokens\b)\w*(?:Token|Jwt|Secret|ExportSession|ChatAccess)\w*|Session"
+for header in sorted(Path("Source/BlaziumGames/Public").glob("*.h")):
+    text = re.sub(r"//[^\n]*", "", header.read_text(encoding="utf-8"))
+    exposed = re.findall(r"UFUNCTION\((?:[^()]|\([^()]*\))*\)\s*([^;{]*?\w+)\s*\([^;{]*\)[^;{]*(\{[^}]*\})?", text)
+    exposed += [(value, "") for value in re.findall(r"UPROPERTY\([^)]*Blueprint[^)]*\)\s*([^;=]*)", text)]
+    exposed += [(value, "") for value in re.findall(r"DECLARE_DYNAMIC\w*\(([^;]*)\);", text)]
+    if "BlueprintCallable" in text and not exposed:
+        sys.exit(f"no Blueprint functions found in {header.name}")
+    for declared, body in exposed:
+        if re.search(rf"\b(?:{SECRET})\b", declared) or re.search(rf"return\s+(?:{SECRET})\s*;", body):
+            sys.exit(f"{header.name}: a token or session must not be a Blueprint value: {declared.strip()}")
+bp_cpp = Path("Source/BlaziumGames/Private/BlaziumBlueprintLibrary.cpp").read_text(encoding="utf-8")
+if re.search(r"\b(?:RequestToken|ExportSession|GetToken|GetChatAccess)\s*\(", bp_cpp):
+    sys.exit("a Blueprint function returns a token or session")
+for name in ("RequestToken", "ExportSession"):
+    if f"FString FBlaziumApi::{name}(" not in api:
+        sys.exit("missing C++ call " + name)
 for name in (
-    "RequestToken",
     "ForgetTokens",
     "StartLogin",
     "LoginState",
     "CancelLogin",
     "Logout",
-    "ExportSession",
     "RestoreSession",
     "SetDiscordApplicationId",
     "SendAction",
