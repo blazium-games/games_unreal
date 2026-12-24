@@ -60,6 +60,18 @@ const FString Ticket = FBlaziumApi::Get().SignInWithSteamTicket(HexTicket);
 const FString Bug = FBlaziumApi::Get().ReportBug(TEXT("player fell through the floor"), TEXT("1.0.0"), TEXT("Windows"), TEXT("x64"), FString(), TEXT("build-1"), FString());
 ```
 
+## Events
+
+```cpp
+FBlaziumApi::Get().RecordEvent(TEXT("level_complete"), TEXT("{\"score\":1200}"));
+```
+
+Register the event name for the game first. The second argument is optional: a JSON object of at most 4 KiB. The desktop library cannot send fields yet, so there a call with fields returns `NOT_SUPPORTED` and nothing is sent.
+
+`RecordStandardEvents(BuildId, DeviceUid)` records `session_start`. In a browser build it is sent without a player or device id, `BuildId` must be the build the page is running, and a repeated call in one run counts once. On desktop, pass your own random id for the install as `DeviceUid`. Without one, all players share one id.
+
+In a browser build the page answers after the call has returned, so these two calls return `TIMEOUT` even when the event is accepted. Do not call `RecordEvent` again because of that: every call sends an event.
+
 ## Scripted API
 
 `FBlaziumApi::Get().RequestToken(TEXT("sapi"))` asks the host for a short-lived token for this game only. The plugin never mints a token and never reads the login token. The Blueprint node **Call Logic** (`UBlaziumSapi`) calls `https://sapi.blazium.online/v1/{game_uid}/{logic}` with that token, retries a 429 or 503 with the same `Idempotency-Key`, and asks for a fresh token once after a 401. Its **On Success** and **On Failure** pins give the status, the body, and the error key. Tick **Anonymous** for logic marked `auth = anonymous`. The audience `lobby` is also available from `RequestToken`. A token is not a Blueprint value, so it is not exposed to Blueprint. Never log or save one. This needs `blazium_api64.dll` or `libblazium_api.so` from SDK 2.1.0 or newer; an older library returns `sdk_too_old`.

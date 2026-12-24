@@ -87,9 +87,9 @@ FString UBlaziumBlueprintLibrary::SetStat(const FString& Slug, int64 Value)
 	return FBlaziumApi::Get().SetStat(Slug, Value);
 }
 
-FString UBlaziumBlueprintLibrary::RecordEvent(const FString& Name)
+FString UBlaziumBlueprintLibrary::RecordEvent(const FString& Name, const FString& FieldsJson)
 {
-	return FBlaziumApi::Get().RecordEvent(Name);
+	return FBlaziumApi::Get().RecordEvent(Name, FieldsJson);
 }
 
 FString UBlaziumBlueprintLibrary::RecordStandardEvents(const FString& BuildId, const FString& DeviceUid)
