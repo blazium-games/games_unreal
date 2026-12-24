@@ -85,6 +85,40 @@ With that library, set `"require_consent": true` in `game.blaze` (an older libra
 
 In a browser build the page has one choice, `usage`, and one player group. Call `SetConsent` at each start there, because a refusal of error events is kept only for the run.
 
+### Test mode
+
+Test mode is on in the Unreal editor and off in a packaged game. `RecordEvent` and `RecordStandardEvents` then send the event at once, marked as a test, and the Output Log shows what the service says about it (category `LogBlaziumTest`):
+
+```
+[Blazium test] level_1: accepted.
+[Blazium test] level_complete: accepted, but level_complete has no field scroe. Did you mean score?
+```
+
+Set the game and any registered build of it in `Config/DefaultGame.ini`:
+
+```ini
+[BlaziumGames]
+TestGameUid=<game_uid>
+TestBuildId=<build_id>
+```
+
+No launcher, sign-in or library is needed. Without the two values the event goes the normal way, and the log says so once. `TestMode=False` turns test mode off.
+
+### Launches that count for the store
+
+The [launch health](https://docs.blazium.games/docs/crash-reporting#launches-that-count-for-the-store) on a store page counts signed-in players only. Record the launch once per run, when your first screen is up:
+
+```cpp
+UBlaziumPlayerSession* Session = GetGameInstance()->GetSubsystem<UBlaziumPlayerSession>();
+Session->RecordLaunch(TEXT("<build_id>"), InstallId, static_cast<int32>((FPlatformTime::Seconds() - GStartTime) * 1000), bPlayerAgreed);
+```
+
+- `bPlayerAgreed` is the player's own yes to analytics. Nothing is sent when it is `false` or when nobody is signed in.
+- `InstallId` is a random id that you keep on the device, such as `FGuid::NewGuid().ToString(EGuidFormats::Digits).ToLower()` in your save game. Delete it when the player withdraws the yes.
+- Set `Session->OnLaunchRecorded` to learn if the launch counts. The player must hold the game, have a confirmed account and not work on it.
+- In the editor with test mode on, it is sent as a test and never counts.
+- An in-page browser build has no session of its own, so it sends nothing.
+
 ## Scripted API
 
 `FBlaziumApi::Get().RequestToken(TEXT("sapi"))` asks the host for a short-lived token for this game only. The plugin never mints a token and never reads the login token. The Blueprint node **Call Logic** (`UBlaziumSapi`) calls `https://sapi.blazium.online/v1/{game_uid}/{logic}` with that token, retries a 429 or 503 with the same `Idempotency-Key`, and asks for a fresh token once after a 401. Its **On Success** and **On Failure** pins give the status, the body, and the error key. Tick **Anonymous** for logic marked `auth = anonymous`. The audience `lobby` is also available from `RequestToken`. A token is not a Blueprint value, so it is not exposed to Blueprint. Never log or save one. This needs `blazium_api64.dll` or `libblazium_api.so` from SDK 2.1.0 or newer, such as the bundled one; an older library returns `sdk_too_old`.

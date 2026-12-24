@@ -1,6 +1,7 @@
 #include "BlaziumApi.h"
 
 #include "BlaziumPlayerSession.h"
+#include "BlaziumTestMode.h"
 #include "BlaziumWebBackend.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Paths.h"
@@ -708,6 +709,11 @@ FString FBlaziumApi::RecordEvent(const FString& Name, const FString& FieldsJson)
 #if BLAZIUM_WEB
 	return FBlaziumWebBackend::Get().RecordEvent(Name, FieldsJson);
 #else
+	const FString Tested = FBlaziumTestMode::Record(Name, FieldsJson);
+	if (!Tested.IsEmpty())
+	{
+		return Tested;
+	}
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
@@ -732,6 +738,11 @@ FString FBlaziumApi::RecordStandardEvents(const FString& BuildId, const FString&
 #if BLAZIUM_WEB
 	return FBlaziumWebBackend::Get().RecordStandardEvents(BuildId);
 #else
+	const FString Tested = FBlaziumTestMode::Record(TEXT("session_start"), FString(), BuildId);
+	if (!Tested.IsEmpty())
+	{
+		return Tested;
+	}
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return FString();
