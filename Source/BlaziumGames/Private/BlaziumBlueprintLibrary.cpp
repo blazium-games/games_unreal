@@ -243,11 +243,6 @@ void UBlaziumBlueprintLibrary::SetDiscordApplicationId(const FString& Applicatio
 	FBlaziumApi::Get().SetDiscordApplicationId(ApplicationId);
 }
 
-FString UBlaziumBlueprintLibrary::RequestToken(const FString& Audience)
-{
-	return FBlaziumApi::Get().RequestToken(Audience);
-}
-
 void UBlaziumBlueprintLibrary::ForgetTokens()
 {
 	FBlaziumApi::Get().ForgetTokens();
@@ -271,11 +266,6 @@ FString UBlaziumBlueprintLibrary::CancelLogin()
 FString UBlaziumBlueprintLibrary::Logout()
 {
 	return FBlaziumApi::Get().Logout();
-}
-
-FString UBlaziumBlueprintLibrary::ExportSession()
-{
-	return FBlaziumApi::Get().ExportSession();
 }
 
 FString UBlaziumBlueprintLibrary::RestoreSession(const FString& Session)

@@ -4,7 +4,7 @@ Unreal plugin `BlaziumGames` for [Blazium Games](https://blazium.games), a game 
 
 Download a release zip and copy the `BlaziumGames` folder to `Plugins/BlaziumGames`, then enable Blazium Games. Windows and Linux are the supported targets.
 
-The plugin ships `blazium_api64.dll` and `blazium_api64.lib` in `Binaries/Win64`, and `libblazium_api.so` in `Binaries/Linux`, from the [sdk-v1.0.1](https://github.com/blazium-games/games_sdk/releases/tag/sdk-v1.0.1) release. It loads the library from beside the game executable and talks to the Blazium launcher on the player's machine. The native client part of this plugin does not call `api.blazium.online`; the player session described under [Player sign-in without the launcher](#player-sign-in-without-the-launcher-220) does, over HTTPS, and needs no library. macOS has no player build of the library.
+The plugin ships `blazium_api64.dll` and `blazium_api64.lib` in `Binaries/Win64`, and `libblazium_api.so` in `Binaries/Linux`, from the [sdk-v2.3.7](https://github.com/blazium-games/games_sdk/releases/tag/sdk-v2.3.7) release. The libraries have their own terms, the [SDK agreement](https://github.com/blazium-games/games_sdk/blob/main/SDK_AGREEMENT.txt). It loads the library from beside the game executable and talks to the Blazium launcher on the player's machine. The native client part of this plugin does not call `api.blazium.online`; the player session described under [Player sign-in without the launcher](#player-sign-in-without-the-launcher-220) does, over HTTPS, and needs no library. macOS has no player build of the library.
 
 Put `game.blaze` beside the game executable. This plugin does not read or write that file.
 
@@ -14,7 +14,7 @@ Put `game.blaze` beside the game executable. This plugin does not read or write 
 }
 ```
 
-`game_uid` is the project id on blazium.games. No other keys are allowed.
+`game_uid` is the project id on blazium.games. Add `"mode": "standalone"` to sign players in through the library with no launcher, and `"persist": true` to keep that sign-in between runs. No other keys are allowed.
 
 `UBlaziumSubsystem` ticks `RunCallbacks` while a client or dedicated-server session is open. Do not also call it every frame yourself. Blueprint nodes are in the Blazium category. Do not call client init and dedicated-server init in the same process.
 
@@ -74,7 +74,7 @@ In a browser build the page answers after the call has returned, so these two ca
 
 ## Scripted API
 
-`FBlaziumApi::Get().RequestToken(TEXT("sapi"))` asks the host for a short-lived token for this game only. The plugin never mints a token and never reads the login token. The Blueprint node **Call Logic** (`UBlaziumSapi`) calls `https://sapi.blazium.online/v1/{game_uid}/{logic}` with that token, retries a 429 or 503 with the same `Idempotency-Key`, and asks for a fresh token once after a 401. Its **On Success** and **On Failure** pins give the status, the body, and the error key. Tick **Anonymous** for logic marked `auth = anonymous`. The audience `lobby` is also available from `RequestToken`. A token is not a Blueprint value, so it is not exposed to Blueprint. Never log or save one. This needs `blazium_api64.dll` or `libblazium_api.so` from SDK 2.1.0 or newer; an older library returns `sdk_too_old`.
+`FBlaziumApi::Get().RequestToken(TEXT("sapi"))` asks the host for a short-lived token for this game only. The plugin never mints a token and never reads the login token. The Blueprint node **Call Logic** (`UBlaziumSapi`) calls `https://sapi.blazium.online/v1/{game_uid}/{logic}` with that token, retries a 429 or 503 with the same `Idempotency-Key`, and asks for a fresh token once after a 401. Its **On Success** and **On Failure** pins give the status, the body, and the error key. Tick **Anonymous** for logic marked `auth = anonymous`. The audience `lobby` is also available from `RequestToken`. A token is not a Blueprint value, so it is not exposed to Blueprint. Never log or save one. This needs `blazium_api64.dll` or `libblazium_api.so` from SDK 2.1.0 or newer, such as the bundled one; an older library returns `sdk_too_old`.
 
 ```cpp
 UBlaziumSapi* Call = UBlaziumSapi::CallLogic(this, TEXT("score_submit"), TEXT("POST"), TEXT("{\"score\":10}"), false);

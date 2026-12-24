@@ -146,10 +146,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Blazium")
 	static void SetDiscordApplicationId(const FString& ApplicationId);
 
-	// Host envelope for audience "sapi" or "lobby". Do not log the reply.
-	UFUNCTION(BlueprintCallable, Category = "Blazium")
-	static FString RequestToken(const FString& Audience);
-
 	UFUNCTION(BlueprintCallable, Category = "Blazium")
 	static void ForgetTokens();
 
@@ -164,9 +160,6 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Blazium")
 	static FString Logout();
-
-	UFUNCTION(BlueprintCallable, Category = "Blazium")
-	static FString ExportSession();
 
 	UFUNCTION(BlueprintCallable, Category = "Blazium")
 	static FString RestoreSession(const FString& Session);

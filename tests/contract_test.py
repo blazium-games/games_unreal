@@ -1,8 +1,9 @@
 from pathlib import Path
+import hashlib
 import re
 import sys
 
-# Keep this list aligned with games_sdk/public/blazium/blazium_api_flat.h (SDK 2.2.0).
+# Keep this list aligned with games_sdk/public/blazium/blazium_api_flat.h (sdk-v2.3.7).
 SYMBOLS = [
     "BlaziumAPI_InitFlat",
     "BlaziumAPI_Shutdown",
@@ -61,6 +62,21 @@ SYMBOLS = [
     "BlaziumGameServer_RecordEvent",
     "BlaziumAPI_ServerProgressRead",
 ]
+
+# The player library from the sdk-v2.3.7 release of games_sdk. Copy new files from a release after
+# checking its SHA256SUMS.txt, and update these hashes and the version in README.md.
+LIBRARY = {
+    "Binaries/Win64/blazium_api64.dll": "b3b8c71e1605b6cdadb45a816862bcddebc3099a7e52e3bd1d223cd16752ada2",
+    "Binaries/Win64/blazium_api64.lib": "12084e131801230e669f153c04be23bbbf7a0ec0b6b53b625d535f0cf8d0a55b",
+    "Binaries/Linux/libblazium_api.so": "44256cb909b8805ea6d271efa9ac1b2437d8ac5abdecc0cce820995cee5ba260",
+}
+for file, want in LIBRARY.items():
+    data = Path(file).read_bytes()
+    if hashlib.sha256(data).hexdigest() != want:
+        sys.exit(f"{file} is not the recorded library")
+    lacks = [name for name in SYMBOLS if name.encode() + b"\0" not in data]
+    if lacks:
+        sys.exit(f"{file} lacks " + ", ".join(lacks))
 
 root = Path("Source")
 files = list(root.rglob("*.h")) + list(root.rglob("*.cpp"))
@@ -131,18 +147,30 @@ if '"HTTP"' not in build:
     print("the HTTP module is not a dependency")
     sys.exit(1)
 bp = Path("Source/BlaziumGames/Public/BlaziumBlueprintLibrary.h").read_text(encoding="utf-8")
-# RequestToken returns the host envelope. A raw GetToken node must not be a Blueprint value.
-if re.search(r"static\s+FString\s+GetToken\s*\(", bp):
-    print("a token must not be a Blueprint value")
-    sys.exit(1)
+# A token or a session is a secret for C++ only: no Blueprint function, value or event may carry one.
+SECRET = r"(?!ForgetTokens\b)\w*(?:Token|Jwt|Secret|ExportSession|ChatAccess)\w*|Session"
+for header in sorted(Path("Source/BlaziumGames/Public").glob("*.h")):
+    text = re.sub(r"//[^\n]*", "", header.read_text(encoding="utf-8"))
+    exposed = re.findall(r"UFUNCTION\((?:[^()]|\([^()]*\))*\)\s*([^;{]*?\w+)\s*\([^;{]*\)[^;{]*(\{[^}]*\})?", text)
+    exposed += [(value, "") for value in re.findall(r"UPROPERTY\([^)]*Blueprint[^)]*\)\s*([^;=]*)", text)]
+    exposed += [(value, "") for value in re.findall(r"DECLARE_DYNAMIC\w*\(([^;]*)\);", text)]
+    if "BlueprintCallable" in text and not exposed:
+        sys.exit(f"no Blueprint functions found in {header.name}")
+    for declared, body in exposed:
+        if re.search(rf"\b(?:{SECRET})\b", declared) or re.search(rf"return\s+(?:{SECRET})\s*;", body):
+            sys.exit(f"{header.name}: a token or session must not be a Blueprint value: {declared.strip()}")
+bp_cpp = Path("Source/BlaziumGames/Private/BlaziumBlueprintLibrary.cpp").read_text(encoding="utf-8")
+if re.search(r"\b(?:RequestToken|ExportSession|GetToken|GetChatAccess)\s*\(", bp_cpp):
+    sys.exit("a Blueprint function returns a token or session")
+for name in ("RequestToken", "ExportSession"):
+    if f"FString FBlaziumApi::{name}(" not in api:
+        sys.exit("missing C++ call " + name)
 for name in (
-    "RequestToken",
     "ForgetTokens",
     "StartLogin",
     "LoginState",
     "CancelLogin",
     "Logout",
-    "ExportSession",
     "RestoreSession",
     "SetDiscordApplicationId",
     "SendAction",
