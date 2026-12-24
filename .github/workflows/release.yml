@@ -15,43 +15,9 @@ jobs:
   ci:
     uses: ./.github/workflows/ci.yml
 
-  # Third-party actions run here, with a read-only token and no checkout.
-  # Keep every `uses:` pinned to a full commit SHA; review the commit before bumping it.
-  version:
-    needs: ci
-    if: github.ref_name == 'master'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    outputs:
-      simple_version: ${{ steps.finalize.outputs.simple_version }}
-    steps:
-      - name: Get Version with Bioblaze/game-semver-action
-        id: version
-        uses: Bioblaze/game-semver-action@ed2e83561fc3b591c6046da0a36722994c659657 # v10
-        with:
-          personal_github_token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Finalize version
-        id: finalize
-        env:
-          COMPUTED: ${{ steps.version.outputs.simple_version }}
-        run: |
-          set -euo pipefail
-          BASE="2.0.0"
-          if [ -z "$COMPUTED" ]; then
-            COMPUTED="$BASE"
-          fi
-          if [[ ! "$COMPUTED" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "computed version is not MAJOR.MINOR.PATCH"
-            exit 1
-          fi
-          CANDIDATE="$(printf '%s\n%s\n' "$COMPUTED" "$BASE" | sort -V | tail -n1)"
-          echo "simple_version=${CANDIDATE}" >> "$GITHUB_OUTPUT"
-          echo "version ${CANDIDATE}" >> "$GITHUB_STEP_SUMMARY"
-
   # The contents-write token is only used by the pinned checkout and gh below.
   release:
-    needs: version
+    needs: ci
     if: github.ref_name == 'master'
     runs-on: ubuntu-latest
     permissions:
@@ -60,10 +26,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # all tags, for the version step
+      - name: Finalize version
+        id: finalize
+        run: |
+          set -euo pipefail
+          VERSION="$(python3 .github/scripts/next_version.py)"
+          echo "simple_version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "version ${VERSION}" >> "$GITHUB_STEP_SUMMARY"
       - name: Skip when this version is already released
         id: skip
         env:
-          VER: ${{ needs.version.outputs.simple_version }}
+          VER: ${{ steps.finalize.outputs.simple_version }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
@@ -76,13 +50,13 @@ jobs:
       - name: Pack plugin zip
         if: steps.skip.outputs.skip != 'true'
         env:
-          VER: ${{ needs.version.outputs.simple_version }}
+          VER: ${{ steps.finalize.outputs.simple_version }}
         run: |
           set -euo pipefail
           rm -rf dist
           mkdir -p dist/BlaziumGames
           cp BlaziumGames.uplugin README.md LICENSE dist/BlaziumGames/
-          cp -a Source docs dist/BlaziumGames/
+          cp -a Source docs Binaries Web dist/BlaziumGames/
           python3 - <<'PY'
           import json, os, zipfile
           from pathlib import Path
@@ -93,7 +67,12 @@ jobs:
           ver = os.environ["VER"]
           archive = Path(f"dist/BlaziumGames-{ver}.zip")
           allow_files = {"BlaziumGames.uplugin", "README.md", "LICENSE"}
-          allow_dirs = ("Source/", "docs/")
+          allow_dirs = ("Source/", "docs/", "Web/")
+          allowed_native = {
+              "Binaries/Win64/blazium_api64.dll",
+              "Binaries/Win64/blazium_api64.lib",
+              "Binaries/Linux/libblazium_api.so",
+          }
           root = Path("dist/BlaziumGames")
           names = []
           with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
@@ -101,18 +80,20 @@ jobs:
                   if not item.is_file():
                       continue
                   rel = item.relative_to(root).as_posix()
-                  if rel not in allow_files and not rel.startswith(allow_dirs):
+                  if rel not in allow_files and rel not in allowed_native and not rel.startswith(allow_dirs):
                       raise SystemExit(f"not on allowlist: {rel}")
                   z.write(item, f"BlaziumGames/{rel}")
                   names.append(rel)
+          missing = allowed_native - set(names)
+          if missing:
+              raise SystemExit("missing: " + ", ".join(sorted(missing)))
           banned_names = {"session.cpp", "ipc_client.cpp", "ipc_client.hpp", "exports.cpp", "blaze.cpp", "blaze.hpp", "CMakeLists.txt"}
           banned_suffix = (".pdb", ".exp", ".ilk", ".dll", ".so")
           needles = (b"blazium_ecosystem", b"C:\\Users", b"C:/Users/", b"D:\\", b"D:/", b"/Users/")
-          bad = [name for name in names if name.rsplit("/", 1)[-1] in banned_names or name.endswith(banned_suffix)]
-          blob = archive.read_bytes()
-          for needle in needles:
-              if needle in blob:
-                  bad.append(needle.decode())
+          bad = [name for name in names if name.rsplit("/", 1)[-1] in banned_names or (name not in allowed_native and name.endswith(banned_suffix))]
+          for name in names:
+              data = (root / name).read_bytes()
+              bad += [f"{needle.decode()} in {name}" for needle in needles if needle in data]
           if bad:
               print("archive rejected: " + ", ".join(bad))
               raise SystemExit(1)
@@ -121,11 +102,12 @@ jobs:
       - name: Publish
         if: steps.skip.outputs.skip != 'true'
         env:
-          VER: ${{ needs.version.outputs.simple_version }}
+          VER: ${{ steps.finalize.outputs.simple_version }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           gh release create "v${VER}" \
             "dist/BlaziumGames-${VER}.zip" \
+            --target "$GITHUB_SHA" \
             --title "v${VER}" \
             --generate-notes
