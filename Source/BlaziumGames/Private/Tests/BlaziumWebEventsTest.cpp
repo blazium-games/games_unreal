@@ -110,6 +110,23 @@ bool FBlaziumWebEventsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a launch sent again keeps its ids"), Sent.Num() == 6 && Sent[5].Params == Sent[4].Params);
 	Web.RecordStandardEvents(TEXT("OTHER_UID"));
 	TestTrue(TEXT("another build id keeps the ids of the run"), Sent.Num() == 7 && Sent[6].Params == Sent[4].Params.Replace(TEXT("BUILD_UID"), TEXT("OTHER_UID")));
+
+	const int32 Before = Sent.Num();
+	Web.SetConsent(TEXT("{\"errors\":false,\"usage\":true}"));
+	Web.TrackEvent(TEXT("level_start"), TEXT("{\"level\":\"w1\"}"));
+	TestTrue(TEXT("error events refused"), Web.TrackEvent(TEXT("error_event"), FString()).Contains(TEXT("consent_required")));
+	Web.SetConsent(TEXT("false"));
+	Web.SetConsent(TEXT("true"));
+	TestTrue(TEXT("choices are checked"), Web.SetConsent(TEXT("{\"usage\":1}")).Contains(TEXT("BAD_REQUEST")) && Web.SetConsent(TEXT("yes")).Contains(TEXT("BAD_REQUEST")));
+	Web.SetGlobalFields(FString());
+	if (!TestEqual(TEXT("analytics calls sent"), Sent.Num(), Before + 5))
+	{
+		return false;
+	}
+	TestTrue(TEXT("consent given"), Sent[Before].Method == TEXT("analytics.setConsent") && Sent[Before].Params == TEXT("{\"analytics\":true}"));
+	TestTrue(TEXT("typed event"), Sent[Before + 1].Method == TEXT("analytics.track") && Sent[Before + 1].Params == TEXT("{\"name\":\"level_start\",\"fields\":{\"level\":\"w1\"}}"));
+	TestEqual(TEXT("consent refused"), Sent[Before + 2].Params, FString(TEXT("{\"analytics\":false}")));
+	TestEqual(TEXT("global fields removed"), Sent[Before + 4].Params, FString(TEXT("{\"clear\":true}")));
 	return true;
 }
 

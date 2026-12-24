@@ -14,7 +14,7 @@ Put `game.blaze` beside the game executable. This plugin does not read or write 
 }
 ```
 
-`game_uid` is the project id on blazium.games. Add `"mode": "standalone"` to sign players in through the library with no launcher, and `"persist": true` to keep that sign-in between runs. No other keys are allowed.
+`game_uid` is the project id on blazium.games. Add `"mode": "standalone"` to sign players in through the library with no launcher, and `"persist": true` to keep that sign-in between runs. The library of SDK 2.4.0 also reads `"require_consent"`. No other keys are allowed.
 
 `UBlaziumSubsystem` ticks `RunCallbacks` while a client or dedicated-server session is open. Do not also call it every frame yourself. Blueprint nodes are in the Blazium category. Do not call client init and dedicated-server init in the same process.
 
@@ -66,11 +66,24 @@ const FString Bug = FBlaziumApi::Get().ReportBug(TEXT("player fell through the f
 FBlaziumApi::Get().RecordEvent(TEXT("level_complete"), TEXT("{\"score\":1200}"));
 ```
 
-Register the event name for the game first. The second argument is optional: a JSON object of at most 4 KiB. The desktop library cannot send fields yet, so there a call with fields returns `NOT_SUPPORTED` and nothing is sent.
+Register the event name for the game first. The second argument is optional: a JSON object of at most 4 KiB. On desktop, fields need the library of SDK 2.4.0 or newer. An older one returns `NOT_SUPPORTED` and nothing is sent.
 
-`RecordStandardEvents(BuildId, DeviceUid)` records `session_start`. In a browser build it is sent without a player or device id, `BuildId` must be the build the page is running, and a repeated call in one run counts once. On desktop, pass your own random id for the install as `DeviceUid`. Without one, all players share one id.
+`RecordStandardEvents(BuildId, DeviceUid)` records `session_start`. In a browser build it is sent without a player or device id, `BuildId` must be the build the page is running, and a repeated call in one run counts once. On desktop, leave `DeviceUid` empty: the library of SDK 2.4.0 makes its own random install id after the player agreed. With an older library all players then share one id.
 
 In a browser build the page answers after the call has returned, so these two calls return `TIMEOUT` even when the event is accepted. Do not call `RecordEvent` again because of that: every call sends an event.
+
+### Analytics and consent
+
+```cpp
+FBlaziumApi::Get().SetConsent(TEXT("{\"crashes\":true,\"errors\":true,\"performance\":true,\"usage\":true}"));
+FBlaziumApi::Get().LevelComplete(TEXT("w1-3"), TEXT("{\"score\":120}"));
+```
+
+There are typed calls for levels, currencies, items, purchases, ads, errors and screens, also as Blueprint nodes. On desktop they need the library of SDK 2.4.0 or newer; an older one returns `sdk_too_old`.
+
+With that library, set `"require_consent": true` in `game.blaze` (an older library refuses the file with this key), so that nothing is stored or sent before the player chose. Without it, events are sent until the player refuses. A refusal deletes the events that were not sent yet.
+
+In a browser build the page has one choice, `usage`, and one player group. Call `SetConsent` at each start there, because a refusal of error events is kept only for the run.
 
 ## Scripted API
 

@@ -55,6 +55,7 @@ public:
 	FString ErrorEvent(const FString& Severity, const FString& Message, const FString& FieldsJson = FString());
 	FString Screen(const FString& ScreenName, const FString& FieldsJson = FString());
 	FString SetGlobalFields(const FString& FieldsJson);
+	// The browser page knows one group per player, so there only Value is used.
 	FString SetPlayerGroup(const FString& Group, const FString& Value);
 	FString StartSession();
 	FString EndSession();

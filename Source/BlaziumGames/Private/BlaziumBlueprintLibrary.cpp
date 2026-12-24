@@ -373,6 +373,16 @@ FString UBlaziumBlueprintLibrary::SetPlayerGroup(const FString& Group, const FSt
 	return FBlaziumApi::Get().SetPlayerGroup(Group, Value);
 }
 
+FString UBlaziumBlueprintLibrary::StartSession()
+{
+	return FBlaziumApi::Get().StartSession();
+}
+
+FString UBlaziumBlueprintLibrary::EndSession()
+{
+	return FBlaziumApi::Get().EndSession();
+}
+
 FString UBlaziumBlueprintLibrary::SetConsent(const FString& ChoicesJson)
 {
 	return FBlaziumApi::Get().SetConsent(ChoicesJson);

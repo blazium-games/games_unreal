@@ -110,6 +110,12 @@ public:
 	static FString SetPlayerGroup(const FString& Group, const FString& Value);
 
 	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
+	static FString StartSession();
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
+	static FString EndSession();
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
 	static FString SetConsent(const FString& ChoicesJson);
 
 	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")

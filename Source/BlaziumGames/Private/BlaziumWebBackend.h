@@ -31,6 +31,13 @@ public:
 	// call reads the reply or sends the same event again, which the service stores once.
 	FString RecordStandardEvents(const FString& BuildId);
 	static FString FieldsUnsupported();
+	// The page's own analytics, which keeps the player's choice. RecordEvent does not ask for it.
+	FString TrackEvent(const FString& Name, const FString& FieldsJson);
+	FString SetGlobalFields(const FString& FieldsJson);
+	// The page has one choice, usage. A refusal of error events is kept for this run.
+	FString SetConsent(const FString& ChoicesJson);
+	// Sends a call each time, also when the same call was answered before.
+	FString Send(const TCHAR* ApiName, const FString& ParamsJson);
 #if WITH_DEV_AUTOMATION_TESTS
 	// Stands in for window.Blazium: method, params, request id. Answer with Complete.
 	static TFunction<void(const FString&, const FString&, int32)> TestHost;
@@ -76,6 +83,7 @@ private:
 	};
 
 	FString StoredAppId;
+	bool bErrorsRefused = false;
 	// This run's session_start.
 	FString LaunchRequestId;
 	FString LaunchEventId;
