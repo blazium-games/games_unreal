@@ -4,7 +4,7 @@ Unreal plugin `BlaziumGames` for [Blazium Games](https://blazium.games), a game 
 
 Download a release zip and copy the `BlaziumGames` folder to `Plugins/BlaziumGames`, then enable Blazium Games. Windows and Linux are the supported targets.
 
-The plugin ships `blazium_api64.dll` and `blazium_api64.lib` in `Binaries/Win64`, and `libblazium_api.so` in `Binaries/Linux`, from the [sdk-v2.3.10](https://github.com/blazium-games/games_sdk/releases/tag/sdk-v2.3.10) release. The libraries have their own terms, the [SDK agreement](https://github.com/blazium-games/games_sdk/blob/main/SDK_AGREEMENT.txt). On Linux the library supports x86-64 systems with glibc 2.28 and the libstdc++ of GCC 8, or newer. Debian 10, Ubuntu 20.04 and RHEL 8 are the oldest that have both. The plugin loads the library from beside the game executable and talks to the Blazium launcher on the player's machine. The native client part of this plugin does not call `api.blazium.online`; the player session described under [Player sign-in without the launcher](#player-sign-in-without-the-launcher-220) does, over HTTPS, and needs no library. macOS has no player build of the library.
+The plugin ships `blazium_api64.dll` and `blazium_api64.lib` in `Binaries/Win64`, and `libblazium_api.so` in `Binaries/Linux`, from the [sdk-v2.4.3](https://github.com/blazium-games/games_sdk/releases/tag/sdk-v2.4.3) release. The libraries have their own terms, the [SDK agreement](https://github.com/blazium-games/games_sdk/blob/main/SDK_AGREEMENT.txt). On Linux the library supports x86-64 systems with glibc 2.28 and the libstdc++ of GCC 8, or newer. Debian 10, Ubuntu 20.04 and RHEL 8 are the oldest that have both. The plugin loads the library from beside the game executable and talks to the Blazium launcher on the player's machine. The native client part of this plugin does not call `api.blazium.online`; the player session described under [Player sign-in without the launcher](#player-sign-in-without-the-launcher-220) does, over HTTPS, and needs no library. macOS has no player build of the library.
 
 Put `game.blaze` beside the game executable. This plugin does not read or write that file.
 
@@ -87,7 +87,7 @@ In a browser build the page has one choice, `usage`, and one player group. Call 
 
 ### Test mode
 
-Test mode is on in the Unreal editor and off in a packaged game. `RecordEvent` and `RecordStandardEvents` then send the event at once, marked as a test, and the Output Log shows what the service says about it (category `LogBlaziumTest`):
+Test mode is on in the Unreal editor and off in a packaged game. `RecordEvent`, `RecordStandardEvents` and the typed calls such as `LevelStart` then send the event at once, marked as a test, and the Output Log shows what the service says about it (category `LogBlaziumTest`):
 
 ```
 [Blazium test] level_1: accepted.

@@ -134,4 +134,5 @@ private:
 		Server,
 	};
 	EMode Mode = EMode::None;
+	bool bTestSession = false;
 };

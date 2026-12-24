@@ -1284,6 +1284,8 @@ FString FBlaziumApi::TrackEvent(const FString& Name, const FString& FieldsJson)
 #if BLAZIUM_WEB
 	return FBlaziumWebBackend::Get().TrackEvent(Name, FieldsJson);
 #else
+	const FString Tested = FBlaziumTestMode::Record(Name, FieldsJson);
+	if (!Tested.IsEmpty()) { return Tested; }
 	if (Mode != EMode::Client || Native == nullptr) { return NoStandalone(false); }
 	if (Native->BlaziumAPI_TrackEvent == nullptr) { return NoStandalone(true); }
 	const FUtf8Arg NameUtf8(Name);
@@ -1297,6 +1299,8 @@ FString FBlaziumApi::LevelStart(const FString& Level, const FString& FieldsJson)
 #if BLAZIUM_WEB
 	return FBlaziumWebBackend::Get().TrackEvent(TEXT("level_start"), MergeAnalyticsFields(FString::Printf(TEXT("\"level\":\"%s\""), *FBlaziumWebBackend::EscapeJson(Level)), FieldsJson));
 #else
+	const FString Tested = FBlaziumTestMode::Record(TEXT("level_start"), MergeAnalyticsFields(FString::Printf(TEXT("\"level\":\"%s\""), *FBlaziumWebBackend::EscapeJson(Level)), FieldsJson));
+	if (!Tested.IsEmpty()) { return Tested; }
 	if (Mode != EMode::Client || Native == nullptr) { return NoStandalone(false); }
 	if (Native->BlaziumAPI_LevelStart == nullptr) { return NoStandalone(true); }
 	const FUtf8Arg LevelUtf8(Level);
@@ -1310,6 +1314,8 @@ FString FBlaziumApi::LevelComplete(const FString& Level, const FString& FieldsJs
 #if BLAZIUM_WEB
 	return FBlaziumWebBackend::Get().TrackEvent(TEXT("level_complete"), MergeAnalyticsFields(FString::Printf(TEXT("\"level\":\"%s\""), *FBlaziumWebBackend::EscapeJson(Level)), FieldsJson));
 #else
+	const FString Tested = FBlaziumTestMode::Record(TEXT("level_complete"), MergeAnalyticsFields(FString::Printf(TEXT("\"level\":\"%s\""), *FBlaziumWebBackend::EscapeJson(Level)), FieldsJson));
+	if (!Tested.IsEmpty()) { return Tested; }
 	if (Mode != EMode::Client || Native == nullptr) { return NoStandalone(false); }
 	if (Native->BlaziumAPI_LevelComplete == nullptr) { return NoStandalone(true); }
 	const FUtf8Arg LevelUtf8(Level);
@@ -1323,6 +1329,8 @@ FString FBlaziumApi::LevelFail(const FString& Level, const FString& FieldsJson)
 #if BLAZIUM_WEB
 	return FBlaziumWebBackend::Get().TrackEvent(TEXT("level_fail"), MergeAnalyticsFields(FString::Printf(TEXT("\"level\":\"%s\""), *FBlaziumWebBackend::EscapeJson(Level)), FieldsJson));
 #else
+	const FString Tested = FBlaziumTestMode::Record(TEXT("level_fail"), MergeAnalyticsFields(FString::Printf(TEXT("\"level\":\"%s\""), *FBlaziumWebBackend::EscapeJson(Level)), FieldsJson));
+	if (!Tested.IsEmpty()) { return Tested; }
 	if (Mode != EMode::Client || Native == nullptr) { return NoStandalone(false); }
 	if (Native->BlaziumAPI_LevelFail == nullptr) { return NoStandalone(true); }
 	const FUtf8Arg LevelUtf8(Level);
@@ -1336,6 +1344,8 @@ FString FBlaziumApi::CurrencyEarned(const FString& Currency, double Amount, cons
 #if BLAZIUM_WEB
 	return FBlaziumWebBackend::Get().TrackEvent(TEXT("currency_earned"), MergeAnalyticsFields(FString::Printf(TEXT("\"currency\":\"%s\",\"amount\":%.15g"), *FBlaziumWebBackend::EscapeJson(Currency), Amount), FieldsJson));
 #else
+	const FString Tested = FBlaziumTestMode::Record(TEXT("currency_earned"), MergeAnalyticsFields(FString::Printf(TEXT("\"currency\":\"%s\",\"amount\":%.15g"), *FBlaziumWebBackend::EscapeJson(Currency), Amount), FieldsJson));
+	if (!Tested.IsEmpty()) { return Tested; }
 	if (Mode != EMode::Client || Native == nullptr) { return NoStandalone(false); }
 	if (Native->BlaziumAPI_CurrencyEarned == nullptr) { return NoStandalone(true); }
 	const FUtf8Arg CurrencyUtf8(Currency);
@@ -1349,6 +1359,8 @@ FString FBlaziumApi::CurrencySpent(const FString& Currency, double Amount, const
 #if BLAZIUM_WEB
 	return FBlaziumWebBackend::Get().TrackEvent(TEXT("currency_spent"), MergeAnalyticsFields(FString::Printf(TEXT("\"currency\":\"%s\",\"amount\":%.15g"), *FBlaziumWebBackend::EscapeJson(Currency), Amount), FieldsJson));
 #else
+	const FString Tested = FBlaziumTestMode::Record(TEXT("currency_spent"), MergeAnalyticsFields(FString::Printf(TEXT("\"currency\":\"%s\",\"amount\":%.15g"), *FBlaziumWebBackend::EscapeJson(Currency), Amount), FieldsJson));
+	if (!Tested.IsEmpty()) { return Tested; }
 	if (Mode != EMode::Client || Native == nullptr) { return NoStandalone(false); }
 	if (Native->BlaziumAPI_CurrencySpent == nullptr) { return NoStandalone(true); }
 	const FUtf8Arg CurrencyUtf8(Currency);
@@ -1362,6 +1374,8 @@ FString FBlaziumApi::ItemAcquired(const FString& ItemId, const FString& FieldsJs
 #if BLAZIUM_WEB
 	return FBlaziumWebBackend::Get().TrackEvent(TEXT("item_acquired"), MergeAnalyticsFields(FString::Printf(TEXT("\"item_id\":\"%s\""), *FBlaziumWebBackend::EscapeJson(ItemId)), FieldsJson));
 #else
+	const FString Tested = FBlaziumTestMode::Record(TEXT("item_acquired"), MergeAnalyticsFields(FString::Printf(TEXT("\"item_id\":\"%s\""), *FBlaziumWebBackend::EscapeJson(ItemId)), FieldsJson));
+	if (!Tested.IsEmpty()) { return Tested; }
 	if (Mode != EMode::Client || Native == nullptr) { return NoStandalone(false); }
 	if (Native->BlaziumAPI_ItemAcquired == nullptr) { return NoStandalone(true); }
 	const FUtf8Arg ItemUtf8(ItemId);
@@ -1375,6 +1389,8 @@ FString FBlaziumApi::ItemUsed(const FString& ItemId, const FString& FieldsJson)
 #if BLAZIUM_WEB
 	return FBlaziumWebBackend::Get().TrackEvent(TEXT("item_used"), MergeAnalyticsFields(FString::Printf(TEXT("\"item_id\":\"%s\""), *FBlaziumWebBackend::EscapeJson(ItemId)), FieldsJson));
 #else
+	const FString Tested = FBlaziumTestMode::Record(TEXT("item_used"), MergeAnalyticsFields(FString::Printf(TEXT("\"item_id\":\"%s\""), *FBlaziumWebBackend::EscapeJson(ItemId)), FieldsJson));
+	if (!Tested.IsEmpty()) { return Tested; }
 	if (Mode != EMode::Client || Native == nullptr) { return NoStandalone(false); }
 	if (Native->BlaziumAPI_ItemUsed == nullptr) { return NoStandalone(true); }
 	const FUtf8Arg ItemUtf8(ItemId);
@@ -1386,8 +1402,10 @@ FString FBlaziumApi::ItemUsed(const FString& ItemId, const FString& FieldsJson)
 FString FBlaziumApi::Purchase(const FString& Currency, int64 AmountCents, const FString& ItemId, const FString& FieldsJson)
 {
 #if BLAZIUM_WEB
-	return FBlaziumWebBackend::Get().TrackEvent(TEXT("purchase"), MergeAnalyticsFields(FString::Printf(TEXT("\"currency\":\"%s\",\"amount_cents\":%lld,\"item_id\":\"%s\""), *FBlaziumWebBackend::EscapeJson(Currency), AmountCents, *FBlaziumWebBackend::EscapeJson(ItemId)), FieldsJson));
+	return FBlaziumWebBackend::Get().TrackEvent(TEXT("purchase"), MergeAnalyticsFields(FString::Printf(TEXT("\"currency\":\"%s\",\"amount\":%lld,\"item_id\":\"%s\""), *FBlaziumWebBackend::EscapeJson(Currency), AmountCents, *FBlaziumWebBackend::EscapeJson(ItemId)), FieldsJson));
 #else
+	const FString Tested = FBlaziumTestMode::Record(TEXT("purchase"), MergeAnalyticsFields(FString::Printf(TEXT("\"currency\":\"%s\",\"amount\":%lld,\"item_id\":\"%s\""), *FBlaziumWebBackend::EscapeJson(Currency), AmountCents, *FBlaziumWebBackend::EscapeJson(ItemId)), FieldsJson));
+	if (!Tested.IsEmpty()) { return Tested; }
 	if (Mode != EMode::Client || Native == nullptr) { return NoStandalone(false); }
 	if (Native->BlaziumAPI_Purchase == nullptr) { return NoStandalone(true); }
 	const FUtf8Arg CurrencyUtf8(Currency);
@@ -1402,6 +1420,8 @@ FString FBlaziumApi::AdEvent(const FString& Action, const FString& AdType, const
 #if BLAZIUM_WEB
 	return FBlaziumWebBackend::Get().TrackEvent(TEXT("ad_event"), MergeAnalyticsFields(FString::Printf(TEXT("\"action\":\"%s\",\"ad_type\":\"%s\""), *FBlaziumWebBackend::EscapeJson(Action), *FBlaziumWebBackend::EscapeJson(AdType)), FieldsJson));
 #else
+	const FString Tested = FBlaziumTestMode::Record(TEXT("ad_event"), MergeAnalyticsFields(FString::Printf(TEXT("\"action\":\"%s\",\"ad_type\":\"%s\""), *FBlaziumWebBackend::EscapeJson(Action), *FBlaziumWebBackend::EscapeJson(AdType)), FieldsJson));
+	if (!Tested.IsEmpty()) { return Tested; }
 	if (Mode != EMode::Client || Native == nullptr) { return NoStandalone(false); }
 	if (Native->BlaziumAPI_AdEvent == nullptr) { return NoStandalone(true); }
 	const FUtf8Arg ActionUtf8(Action);
@@ -1416,6 +1436,8 @@ FString FBlaziumApi::ErrorEvent(const FString& Severity, const FString& Message,
 #if BLAZIUM_WEB
 	return FBlaziumWebBackend::Get().TrackEvent(TEXT("error_event"), MergeAnalyticsFields(FString::Printf(TEXT("\"severity\":\"%s\",\"message\":\"%s\""), *FBlaziumWebBackend::EscapeJson(Severity), *FBlaziumWebBackend::EscapeJson(Message)), FieldsJson));
 #else
+	const FString Tested = FBlaziumTestMode::Record(TEXT("error_event"), MergeAnalyticsFields(FString::Printf(TEXT("\"severity\":\"%s\",\"message\":\"%s\""), *FBlaziumWebBackend::EscapeJson(Severity), *FBlaziumWebBackend::EscapeJson(Message)), FieldsJson));
+	if (!Tested.IsEmpty()) { return Tested; }
 	if (Mode != EMode::Client || Native == nullptr) { return NoStandalone(false); }
 	if (Native->BlaziumAPI_ErrorEvent == nullptr) { return NoStandalone(true); }
 	const FUtf8Arg SevUtf8(Severity);
@@ -1430,6 +1452,8 @@ FString FBlaziumApi::Screen(const FString& ScreenName, const FString& FieldsJson
 #if BLAZIUM_WEB
 	return FBlaziumWebBackend::Get().TrackEvent(TEXT("ui_action"), MergeAnalyticsFields(FString::Printf(TEXT("\"name\":\"screen_view\",\"screen\":\"%s\""), *FBlaziumWebBackend::EscapeJson(ScreenName)), FieldsJson));
 #else
+	const FString Tested = FBlaziumTestMode::Record(TEXT("ui_action"), MergeAnalyticsFields(FString::Printf(TEXT("\"name\":\"screen_view\",\"screen\":\"%s\""), *FBlaziumWebBackend::EscapeJson(ScreenName)), FieldsJson));
+	if (!Tested.IsEmpty()) { return Tested; }
 	if (Mode != EMode::Client || Native == nullptr) { return NoStandalone(false); }
 	if (Native->BlaziumAPI_Screen == nullptr) { return NoStandalone(true); }
 	const FUtf8Arg ScreenUtf8(ScreenName);
@@ -1468,6 +1492,9 @@ FString FBlaziumApi::StartSession()
 #if BLAZIUM_WEB
 	return FBlaziumWebBackend::Get().Send(TEXT("StartSession"), TEXT("{}"));
 #else
+	const FString Tested = FBlaziumTestMode::Record(TEXT("session_start"), FString());
+	bTestSession = !Tested.IsEmpty();
+	if (bTestSession) { return Tested; }
 	if (Mode != EMode::Client || Native == nullptr) { return NoStandalone(false); }
 	if (Native->BlaziumAPI_StartSession == nullptr) { return NoStandalone(true); }
 	return CopyUtf8(Native->BlaziumAPI_StartSession());
@@ -1479,6 +1506,8 @@ FString FBlaziumApi::EndSession()
 #if BLAZIUM_WEB
 	return FBlaziumWebBackend::Get().Send(TEXT("EndSession"), TEXT("{}"));
 #else
+	// The library does not know a session that test mode started.
+	if (bTestSession) { return TEXT("{\"ok\":true,\"data\":{\"test\":true}}"); }
 	if (Mode != EMode::Client || Native == nullptr) { return NoStandalone(false); }
 	if (Native->BlaziumAPI_EndSession == nullptr) { return NoStandalone(true); }
 	return CopyUtf8(Native->BlaziumAPI_EndSession());
