@@ -6,7 +6,7 @@
 python tests/contract_test.py
 ```
 
-The browser event messages have an automation test. Run `Automation RunTests Blazium.Web.Events` in an editor that has the plugin.
+The browser event messages and the bug report picture have automation tests. Run `Automation RunTests Blazium` in an editor that has the plugin.
 
 To try it in the editor, copy this directory to `Plugins/BlaziumGames`, put `blazium_api64.dll` or `libblazium_api.so` next to the game executable, and put `game.blaze` there too. The launcher has to be running and a player has to be logged in before client init succeeds.
 
