@@ -38,7 +38,7 @@ static void PrintTest(const FString& Line, bool bProblem)
 	}
 }
 
-static TSharedPtr<FJsonObject> ParseObject(const FString& Json)
+static TSharedPtr<FJsonObject> ParseTestObject(const FString& Json)
 {
 	TSharedPtr<FJsonObject> Object;
 	FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json), Object);
@@ -62,7 +62,7 @@ bool FBlaziumTestMode::IsEnabled()
 FString FBlaziumTestMode::RequestBody(const FString& Name, const FString& FieldsJson)
 {
 	const FString Trimmed = FieldsJson.TrimStartAndEnd();
-	const TSharedPtr<FJsonObject> Fields = Trimmed.IsEmpty() ? MakeShared<FJsonObject>() : ParseObject(Trimmed);
+	const TSharedPtr<FJsonObject> Fields = Trimmed.IsEmpty() ? MakeShared<FJsonObject>() : ParseTestObject(Trimmed);
 	if (!Fields.IsValid())
 	{
 		return FString();
@@ -86,12 +86,6 @@ FString FBlaziumTestMode::Record(const FString& Name, const FString& FieldsJson,
 	{
 		return FString();
 	}
-	const FString Body = RequestBody(Name, FieldsJson);
-	if (Body.IsEmpty())
-	{
-		PrintTest(Name + TEXT(": refused. The fields must be a JSON object, such as {\"score\":1200}."), true);
-		return TEXT("{\"ok\":false,\"error\":{\"code\":\"BAD_REQUEST\",\"message\":\"fields must be a JSON object\"}}");
-	}
 	const FString Game = TestSetting(GameUid, TEXT("TestGameUid"));
 	FString Build = BuildIdOverride.TrimStartAndEnd();
 	if (Build.IsEmpty())
@@ -107,6 +101,12 @@ FString FBlaziumTestMode::Record(const FString& Name, const FString& FieldsJson,
 			PrintTest(TEXT("Test mode cannot check events yet. Set TestGameUid and TestBuildId under [BlaziumGames] in Config/DefaultGame.ini, or turn it off there with TestMode=False."), true);
 		}
 		return FString();
+	}
+	const FString Body = RequestBody(Name, FieldsJson);
+	if (Body.IsEmpty())
+	{
+		PrintTest(Name + TEXT(": refused. The fields must be a JSON object, such as {\"score\":1200}."), true);
+		return TEXT("{\"ok\":false,\"error\":{\"code\":\"BAD_REQUEST\",\"message\":\"fields must be a JSON object\"}}");
 	}
 	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Request = FHttpModule::Get().CreateRequest();
 	Request->SetURL(ApiBase + TEXT("/public/events"));
@@ -159,7 +159,7 @@ TArray<FString> FBlaziumTestMode::Explain(const FString& Name, int32 Status, con
 			}
 		}
 	};
-	const TSharedPtr<FJsonObject> Answer = ParseObject(Body);
+	const TSharedPtr<FJsonObject> Answer = ParseTestObject(Body);
 	double Count = 0;
 	if (Answer.IsValid())
 	{

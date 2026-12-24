@@ -1,7 +1,7 @@
 {
   "FileVersion": 3,
   "Version": 1,
-  "VersionName": "2.3.0",
+  "VersionName": "2.4.0",
   "FriendlyName": "Blazium Games",
   "Description": "Thin bindings over the Blazium Games C API. Init, callbacks, user, lobbies, Steam, bugs, scoped tokens for the Scripted API, launcher-less player sign-in (no native library), ownership, progress, presence, patch notices, items, and dedicated server.",
   "Category": "Blazium",
