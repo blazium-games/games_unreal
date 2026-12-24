@@ -302,3 +302,93 @@ FString UBlaziumBlueprintLibrary::GetServerId()
 {
 	return FBlaziumApi::Get().GetServerId();
 }
+
+FString UBlaziumBlueprintLibrary::TrackEvent(const FString& Name, const FString& FieldsJson)
+{
+	return FBlaziumApi::Get().TrackEvent(Name, FieldsJson);
+}
+
+FString UBlaziumBlueprintLibrary::LevelStart(const FString& Level, const FString& FieldsJson)
+{
+	return FBlaziumApi::Get().LevelStart(Level, FieldsJson);
+}
+
+FString UBlaziumBlueprintLibrary::LevelComplete(const FString& Level, const FString& FieldsJson)
+{
+	return FBlaziumApi::Get().LevelComplete(Level, FieldsJson);
+}
+
+FString UBlaziumBlueprintLibrary::LevelFail(const FString& Level, const FString& FieldsJson)
+{
+	return FBlaziumApi::Get().LevelFail(Level, FieldsJson);
+}
+
+FString UBlaziumBlueprintLibrary::CurrencyEarned(const FString& Currency, double Amount, const FString& FieldsJson)
+{
+	return FBlaziumApi::Get().CurrencyEarned(Currency, Amount, FieldsJson);
+}
+
+FString UBlaziumBlueprintLibrary::CurrencySpent(const FString& Currency, double Amount, const FString& FieldsJson)
+{
+	return FBlaziumApi::Get().CurrencySpent(Currency, Amount, FieldsJson);
+}
+
+FString UBlaziumBlueprintLibrary::ItemAcquired(const FString& ItemId, const FString& FieldsJson)
+{
+	return FBlaziumApi::Get().ItemAcquired(ItemId, FieldsJson);
+}
+
+FString UBlaziumBlueprintLibrary::ItemUsed(const FString& ItemId, const FString& FieldsJson)
+{
+	return FBlaziumApi::Get().ItemUsed(ItemId, FieldsJson);
+}
+
+FString UBlaziumBlueprintLibrary::Purchase(const FString& Currency, int64 AmountCents, const FString& ItemId, const FString& FieldsJson)
+{
+	return FBlaziumApi::Get().Purchase(Currency, AmountCents, ItemId, FieldsJson);
+}
+
+FString UBlaziumBlueprintLibrary::AdEvent(const FString& Action, const FString& AdType, const FString& FieldsJson)
+{
+	return FBlaziumApi::Get().AdEvent(Action, AdType, FieldsJson);
+}
+
+FString UBlaziumBlueprintLibrary::ErrorEvent(const FString& Severity, const FString& Message, const FString& FieldsJson)
+{
+	return FBlaziumApi::Get().ErrorEvent(Severity, Message, FieldsJson);
+}
+
+FString UBlaziumBlueprintLibrary::Screen(const FString& ScreenName, const FString& FieldsJson)
+{
+	return FBlaziumApi::Get().Screen(ScreenName, FieldsJson);
+}
+
+FString UBlaziumBlueprintLibrary::SetGlobalFields(const FString& FieldsJson)
+{
+	return FBlaziumApi::Get().SetGlobalFields(FieldsJson);
+}
+
+FString UBlaziumBlueprintLibrary::SetPlayerGroup(const FString& Group, const FString& Value)
+{
+	return FBlaziumApi::Get().SetPlayerGroup(Group, Value);
+}
+
+FString UBlaziumBlueprintLibrary::SetConsent(const FString& ChoicesJson)
+{
+	return FBlaziumApi::Get().SetConsent(ChoicesJson);
+}
+
+FString UBlaziumBlueprintLibrary::FlushEvents()
+{
+	return FBlaziumApi::Get().FlushEvents();
+}
+
+FString UBlaziumBlueprintLibrary::ResetInstallId()
+{
+	return FBlaziumApi::Get().ResetInstallId();
+}
+
+FString UBlaziumBlueprintLibrary::DeleteMyData()
+{
+	return FBlaziumApi::Get().DeleteMyData();
+}

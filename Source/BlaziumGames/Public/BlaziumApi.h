@@ -38,11 +38,30 @@ public:
 	FString Ownership(const FString& Edition, const FString& ListingUid);
 	FString UnlockAchievement(const FString& Slug);
 	FString SetStat(const FString& Slug, int64 Value);
-	// FieldsJson is a JSON object, such as {"score":1200}, of at most 4 KiB. The desktop library cannot
-	// send fields yet, so there a call with fields is refused.
+	// FieldsJson is a JSON object, such as {"score":1200}, of at most 4 KiB.
 	FString RecordEvent(const FString& Name, const FString& FieldsJson = FString());
-	// Records session_start. In the browser it is anonymous and DeviceUid is not sent.
+	// Records standard launch/lifecycle events. In the browser it is anonymous and DeviceUid is not sent.
 	FString RecordStandardEvents(const FString& BuildId, const FString& DeviceUid);
+	FString TrackEvent(const FString& Name, const FString& FieldsJson = FString());
+	FString LevelStart(const FString& Level, const FString& FieldsJson = FString());
+	FString LevelComplete(const FString& Level, const FString& FieldsJson = FString());
+	FString LevelFail(const FString& Level, const FString& FieldsJson = FString());
+	FString CurrencyEarned(const FString& Currency, double Amount, const FString& FieldsJson = FString());
+	FString CurrencySpent(const FString& Currency, double Amount, const FString& FieldsJson = FString());
+	FString ItemAcquired(const FString& ItemId, const FString& FieldsJson = FString());
+	FString ItemUsed(const FString& ItemId, const FString& FieldsJson = FString());
+	FString Purchase(const FString& Currency, int64 AmountCents, const FString& ItemId, const FString& FieldsJson = FString());
+	FString AdEvent(const FString& Action, const FString& AdType, const FString& FieldsJson = FString());
+	FString ErrorEvent(const FString& Severity, const FString& Message, const FString& FieldsJson = FString());
+	FString Screen(const FString& ScreenName, const FString& FieldsJson = FString());
+	FString SetGlobalFields(const FString& FieldsJson);
+	FString SetPlayerGroup(const FString& Group, const FString& Value);
+	FString StartSession();
+	FString EndSession();
+	FString SetConsent(const FString& ChoicesJson);
+	FString FlushEvents();
+	FString ResetInstallId();
+	FString DeleteMyData();
 	FString Progress();
 	FString SetPresence(const FString& Status);
 	FString PatchNotices();
