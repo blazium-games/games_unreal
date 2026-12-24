@@ -94,6 +94,15 @@ static const FBlaziumWebRouteRow GBlaziumWebRoutes[] = {
 	{ TEXT("SetStat"), EBlaziumWebRoute::Call, TEXT("player.stat") },
 	{ TEXT("RecordEvent"), EBlaziumWebRoute::Call, TEXT("player.event") },
 	{ TEXT("RecordStandardEvents"), EBlaziumWebRoute::Call, TEXT("player.events") },
+	{ TEXT("TrackEvent"), EBlaziumWebRoute::Call, TEXT("analytics.track") },
+	{ TEXT("SetGlobalFields"), EBlaziumWebRoute::Call, TEXT("analytics.setGlobalFields") },
+	{ TEXT("SetPlayerGroup"), EBlaziumWebRoute::Call, TEXT("analytics.setPlayerGroup") },
+	{ TEXT("StartSession"), EBlaziumWebRoute::Call, TEXT("analytics.startSession") },
+	{ TEXT("EndSession"), EBlaziumWebRoute::Call, TEXT("analytics.endSession") },
+	{ TEXT("SetConsent"), EBlaziumWebRoute::Call, TEXT("analytics.setConsent") },
+	{ TEXT("FlushEvents"), EBlaziumWebRoute::Call, TEXT("analytics.flush") },
+	{ TEXT("ResetInstallId"), EBlaziumWebRoute::Call, TEXT("analytics.resetInstallId") },
+	{ TEXT("DeleteMyData"), EBlaziumWebRoute::Call, TEXT("analytics.deleteMyData") },
 	{ TEXT("Progress"), EBlaziumWebRoute::Call, TEXT("player.progress") },
 	{ TEXT("SetPresence"), EBlaziumWebRoute::Call, TEXT("social.setPresence") },
 	{ TEXT("PatchNotices"), EBlaziumWebRoute::Call, TEXT("patches.notices") },
@@ -546,7 +555,7 @@ static FString RandomId()
 
 FString FBlaziumWebBackend::FieldsUnsupported()
 {
-	return Fail(TEXT("NOT_SUPPORTED"), TEXT("event fields are not available in the desktop library"));
+	return Fail(TEXT("NOT_SUPPORTED"), TEXT("event fields need the desktop library of SDK 2.4.0 or newer"));
 }
 
 FString FBlaziumWebBackend::RecordEvent(const FString& Name, const FString& FieldsJson)
@@ -563,13 +572,90 @@ FString FBlaziumWebBackend::RecordEvent(const FString& Name, const FString& Fiel
 		}
 		Event->SetObjectField(TEXT("fields"), Fields);
 	}
-	const FBlaziumWebRouteRow* Route = FindRoute(TEXT("RecordEvent"));
+	return Send(TEXT("RecordEvent"), CondensedJson(Event));
+}
+
+FString FBlaziumWebBackend::Send(const TCHAR* ApiName, const FString& ParamsJson)
+{
+	const FBlaziumWebRouteRow* Route = FindRoute(ApiName);
 	if (Route == nullptr || !HasHost())
 	{
 		return Fail(TEXT("NO_HOST"), TEXT("window.Blazium is not available"));
 	}
-	const FString Reply = CallAsync(FString(Route->GodotCall), CondensedJson(Event), FString(), TFunction<void(const FString&)>());
+	const FString Reply = CallAsync(FString(Route->GodotCall), ParamsJson, FString(), TFunction<void(const FString&)>());
 	return Reply.IsEmpty() ? Fail(TEXT("TIMEOUT"), TEXT("the host did not answer")) : Reply;
+}
+
+FString FBlaziumWebBackend::TrackEvent(const FString& Name, const FString& FieldsJson)
+{
+	if (bErrorsRefused && Name == TEXT("error_event"))
+	{
+		return TEXT("{\"ok\":true,\"queued\":false,\"reason\":\"consent_required\"}");
+	}
+	TSharedPtr<FJsonObject> Fields = MakeShared<FJsonObject>();
+	if (!FieldsJson.TrimStartAndEnd().IsEmpty() && (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(FieldsJson), Fields) || !Fields.IsValid()))
+	{
+		return Fail(TEXT("BAD_REQUEST"), TEXT("fields must be a JSON object"));
+	}
+	const TSharedRef<FJsonObject> Event = MakeShared<FJsonObject>();
+	Event->SetStringField(TEXT("name"), Name);
+	Event->SetObjectField(TEXT("fields"), Fields);
+	return Send(TEXT("TrackEvent"), CondensedJson(Event));
+}
+
+FString FBlaziumWebBackend::SetGlobalFields(const FString& FieldsJson)
+{
+	const FString Trimmed = FieldsJson.TrimStartAndEnd();
+	const TSharedRef<FJsonObject> Params = MakeShared<FJsonObject>();
+	if (Trimmed.IsEmpty() || Trimmed == TEXT("{}") || Trimmed == TEXT("null"))
+	{
+		Params->SetBoolField(TEXT("clear"), true);
+	}
+	else
+	{
+		TSharedPtr<FJsonObject> Fields;
+		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Trimmed), Fields) || !Fields.IsValid())
+		{
+			return Fail(TEXT("BAD_REQUEST"), TEXT("fields must be a JSON object"));
+		}
+		Params->SetObjectField(TEXT("fields"), Fields);
+	}
+	return Send(TEXT("SetGlobalFields"), CondensedJson(Params));
+}
+
+FString FBlaziumWebBackend::SetConsent(const FString& ChoicesJson)
+{
+	const FString Trimmed = ChoicesJson.TrimStartAndEnd();
+	bool bUsage = Trimmed == TEXT("true");
+	if (bUsage || Trimmed == TEXT("false"))
+	{
+		bErrorsRefused = !bUsage;
+	}
+	else
+	{
+		TSharedPtr<FJsonObject> Choices;
+		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Trimmed), Choices) || !Choices.IsValid())
+		{
+			return Fail(TEXT("BAD_REQUEST"), TEXT("choices must be true, false or a JSON object"));
+		}
+		for (const TCHAR* Key : { TEXT("errors"), TEXT("usage") })
+		{
+			if (Choices->HasField(Key) && !Choices->HasTypedField<EJson::Boolean>(Key))
+			{
+				return Fail(TEXT("BAD_REQUEST"), TEXT("consent choices must be booleans"));
+			}
+		}
+		if (Choices->HasField(TEXT("errors")))
+		{
+			bErrorsRefused = !Choices->GetBoolField(TEXT("errors"));
+		}
+		if (!Choices->HasField(TEXT("usage")))
+		{
+			return TEXT("{\"ok\":true}");
+		}
+		bUsage = Choices->GetBoolField(TEXT("usage"));
+	}
+	return Send(TEXT("SetConsent"), bUsage ? TEXT("{\"analytics\":true}") : TEXT("{\"analytics\":false}"));
 }
 
 FString FBlaziumWebBackend::RecordStandardEvents(const FString& BuildId)

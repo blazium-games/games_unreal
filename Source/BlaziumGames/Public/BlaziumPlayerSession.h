@@ -34,8 +34,10 @@ struct BLAZIUMGAMES_API FBlaziumSessionRules
 	static FString JsonField(const FString& Json, const FString& Key);
 	// The words of a refusal: "error" when it is text, else error.message, else message.
 	static FString Refusal(const FString& Body);
-	// "sapi", "lobby" or "server". Empty when the audience is not one of them.
+	// "sapi", "lobby", "server" or "events". Empty when the audience is not one of them.
 	static FString NormalizeAudience(const FString& Audience);
+	// The request that says a build started. Empty when InstallId is not 32 lowercase hex characters.
+	static FString LaunchBody(const FString& InstallId, int32 BootMilliseconds, int64 Now, bool bTest);
 };
 
 // What a dedicated server or backend learns about a player.
@@ -164,10 +166,21 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Blazium|Player")
 	FBlaziumSignInChanged OnChanged;
 
-	// The short-lived token a service wants ("sapi", "lobby" or "server"). Renews the session first when it
+	// The short-lived token a service wants ("sapi", "lobby", "server" or "events"). Renews the session first when it
 	// is due and reuses a token until a minute before it ends. Never hands out the session itself.
 	// C++ only. A token is a secret: do not log it or save it.
 	void GetToken(const FString& Audience, TFunction<void(bool bOk, const FString& Token, const FString& Code)> Done);
+
+	// Says that this build started for the signed-in player, so the launch counts for the health shown on the
+	// game's store page. Call it once per run, when the first screen is up. InstallId is a random id you keep on
+	// the device: 32 lowercase hex characters. Nothing is sent when nobody is signed in or bPlayerAgreed is false:
+	// pass true only if the player said yes to analytics. OnLaunchRecorded says what happened.
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Player")
+	void RecordLaunch(const FString& BuildId, const FString& InstallId, int32 BootMilliseconds, bool bPlayerAgreed);
+
+	// Called once for each RecordLaunch. bCounts is true when the launch counts for the store. Code is empty when
+	// the service stored the launch, else the reason it did not, such as "no_consent" or "http_429".
+	TFunction<void(bool bCounts, const FString& Code)> OnLaunchRecorded;
 
 	// Signs the player in to the Blazium IRC server: asks for a ten minute password (never the session).
 	// It needs a Blazium account with a username; a Steam player with no account has no chat. C++ only.
@@ -214,7 +227,7 @@ private:
 		int32 Epoch = 0;
 	};
 
-	void Http(const FString& Verb, const FString& Url, const FString& Body, const FString& Bearer, float TimeoutSeconds, TFunction<void(int32 Status, const FString& Body)> Done);
+	void Http(const FString& Verb, const FString& Url, const FString& Body, const FString& Bearer, float TimeoutSeconds, TFunction<void(int32 Status, const FString& Body)> Done, const TMap<FString, FString>& Headers = {});
 	void After(float Seconds, TFunction<void()> Fn);
 	void Poll(int32 Mine, const FString& Cid, const FString& Secret, const FString& Seen, int64 Started, int32 Failures);
 	void GiveBack(const FString& Cid, const FString& Secret);

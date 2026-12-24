@@ -3,7 +3,7 @@ import hashlib
 import re
 import sys
 
-# Keep this list aligned with games_sdk/public/blazium/blazium_api_flat.h (sdk-v2.3.10).
+# Keep this list aligned with games_sdk/public/blazium/blazium_api_flat.h (sdk-v2.4.3).
 SYMBOLS = [
     "BlaziumAPI_InitFlat",
     "BlaziumAPI_Shutdown",
@@ -61,14 +61,34 @@ SYMBOLS = [
     "BlaziumGameServer_SetStat",
     "BlaziumGameServer_RecordEvent",
     "BlaziumAPI_ServerProgressRead",
+    "BlaziumAPI_TrackEvent",
+    "BlaziumAPI_LevelStart",
+    "BlaziumAPI_LevelComplete",
+    "BlaziumAPI_LevelFail",
+    "BlaziumAPI_CurrencyEarned",
+    "BlaziumAPI_CurrencySpent",
+    "BlaziumAPI_ItemAcquired",
+    "BlaziumAPI_ItemUsed",
+    "BlaziumAPI_Purchase",
+    "BlaziumAPI_AdEvent",
+    "BlaziumAPI_ErrorEvent",
+    "BlaziumAPI_Screen",
+    "BlaziumAPI_SetGlobalFields",
+    "BlaziumAPI_SetPlayerGroup",
+    "BlaziumAPI_StartSession",
+    "BlaziumAPI_EndSession",
+    "BlaziumAPI_SetConsent",
+    "BlaziumAPI_FlushEvents",
+    "BlaziumAPI_ResetInstallId",
+    "BlaziumAPI_DeleteMyData",
 ]
 
-# The player library from the sdk-v2.3.10 release of games_sdk. Copy new files from a release after
+# The player library from the sdk-v2.4.3 release of games_sdk. Copy new files from a release after
 # checking its SHA256SUMS.txt, and update these hashes and the version in README.md.
 LIBRARY = {
-    "Binaries/Win64/blazium_api64.dll": "45a0e8e9d5c2509e284eb587d042a37be440f71f870425ec93c83284f8ed8b0c",
-    "Binaries/Win64/blazium_api64.lib": "d77276ec090ed7d7457a529203644107a913b7e1c6c18cb61180fbb4bf27797e",
-    "Binaries/Linux/libblazium_api.so": "2a94bc5867283ca258db669f9535c10a2e6e04b126d80ed3a4fe7da1c18c1a9c",
+    "Binaries/Win64/blazium_api64.dll": "34524cf7145e62f7aa56bf739b5055ca40045d4a5f6a42e1c733ed2abfe1c382",
+    "Binaries/Win64/blazium_api64.lib": "eb83eb117b7af9e617211f2a164ebb6fc4b91a510fe90b6efc6bffd76dff76e4",
+    "Binaries/Linux/libblazium_api.so": "32a38909a420c301b93f88741b09b6e3c07bb713de6189589258bfaf093277fa",
 }
 for file, want in LIBRARY.items():
     data = Path(file).read_bytes()
@@ -263,6 +283,15 @@ expected = {
     "SetStat": ("Call", "player.stat"),
     "RecordEvent": ("Call", "player.event"),
     "RecordStandardEvents": ("Call", "player.events"),
+    "TrackEvent": ("Call", "analytics.track"),
+    "SetGlobalFields": ("Call", "analytics.setGlobalFields"),
+    "SetPlayerGroup": ("Call", "analytics.setPlayerGroup"),
+    "StartSession": ("Call", "analytics.startSession"),
+    "EndSession": ("Call", "analytics.endSession"),
+    "SetConsent": ("Call", "analytics.setConsent"),
+    "FlushEvents": ("Call", "analytics.flush"),
+    "ResetInstallId": ("Call", "analytics.resetInstallId"),
+    "DeleteMyData": ("Call", "analytics.deleteMyData"),
     "Progress": ("Call", "player.progress"),
     "SetPresence": ("Call", "social.setPresence"),
     "PatchNotices": ("Call", "patches.notices"),
@@ -295,6 +324,14 @@ if ".discordsays.com/.proxy/blazium/token" not in web_cpp or 'TEXT("/blazium/tok
 record = api.split("FString FBlaziumApi::RecordEvent(", 1)[1].split("FString FBlaziumApi::Progress()", 1)[0]
 if 'TEXT("name")' in record or "Get().RecordEvent(Name, FieldsJson)" not in record or "Get().RecordStandardEvents(BuildId)" not in record:
     print("web events do not use the event message")
+    sys.exit(1)
+# The page keeps the player's choice only for its analytics calls, so no typed event may use player.event.
+typed = api.split("FString FBlaziumApi::TrackEvent(", 1)[1]
+if "Get().RecordEvent(" in typed or "NOT_SUPPORTED" in typed or typed.count("Get().TrackEvent(") != 12:
+    print("web analytics events do not use the page's analytics")
+    sys.exit(1)
+if '{\\"analytics\\":true}' not in web_cpp or '{\\"analytics\\":false}' not in web_cpp:
+    print("web consent does not use the page's key")
     sys.exit(1)
 launch = web_cpp.split("FBlaziumWebBackend::RecordEvent(", 1)[1].split("FBlaziumWebBackend::Dispatch(", 1)[0]
 for key in ("event", "fields", "launch_batch", "partial", "request_id", "build_id", "events", "event_id", "session_id", "client_time"):

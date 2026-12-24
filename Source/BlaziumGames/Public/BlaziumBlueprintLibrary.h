@@ -67,6 +67,66 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Blazium")
 	static FString RecordStandardEvents(const FString& BuildId, const FString& DeviceUid);
 
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
+	static FString TrackEvent(const FString& Name, const FString& FieldsJson = TEXT(""));
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
+	static FString LevelStart(const FString& Level, const FString& FieldsJson = TEXT(""));
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
+	static FString LevelComplete(const FString& Level, const FString& FieldsJson = TEXT(""));
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
+	static FString LevelFail(const FString& Level, const FString& FieldsJson = TEXT(""));
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
+	static FString CurrencyEarned(const FString& Currency, double Amount, const FString& FieldsJson = TEXT(""));
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
+	static FString CurrencySpent(const FString& Currency, double Amount, const FString& FieldsJson = TEXT(""));
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
+	static FString ItemAcquired(const FString& ItemId, const FString& FieldsJson = TEXT(""));
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
+	static FString ItemUsed(const FString& ItemId, const FString& FieldsJson = TEXT(""));
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
+	static FString Purchase(const FString& Currency, int64 AmountCents, const FString& ItemId, const FString& FieldsJson = TEXT(""));
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
+	static FString AdEvent(const FString& Action, const FString& AdType, const FString& FieldsJson = TEXT(""));
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
+	static FString ErrorEvent(const FString& Severity, const FString& Message, const FString& FieldsJson = TEXT(""));
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
+	static FString Screen(const FString& ScreenName, const FString& FieldsJson = TEXT(""));
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
+	static FString SetGlobalFields(const FString& FieldsJson);
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
+	static FString SetPlayerGroup(const FString& Group, const FString& Value);
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
+	static FString StartSession();
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
+	static FString EndSession();
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
+	static FString SetConsent(const FString& ChoicesJson);
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
+	static FString FlushEvents();
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
+	static FString ResetInstallId();
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
+	static FString DeleteMyData();
+
 	UFUNCTION(BlueprintCallable, Category = "Blazium")
 	static FString Progress();
 
