@@ -52,12 +52,12 @@ TSharedPtr<FJsonObject> ParseObject(const FString& Json)
 
 bool ValueText(const TSharedPtr<FJsonObject>& Object, const FString& Key, FString& Out)
 {
-	const TSharedPtr<FJsonValue>* Found = Object->Values.Find(Key);
-	if (Found == nullptr || !Found->IsValid())
+	// The key type of FJsonObject::Values depends on the engine version. TryGetField takes an FString in all of them.
+	const TSharedPtr<FJsonValue> Value = Object->TryGetField(Key);
+	if (!Value.IsValid())
 	{
 		return false;
 	}
-	const TSharedPtr<FJsonValue>& Value = *Found;
 	switch (Value->Type)
 	{
 	case EJson::String:
