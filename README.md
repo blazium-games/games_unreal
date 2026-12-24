@@ -72,6 +72,25 @@ Register the event name for the game first. The second argument is optional: a J
 
 In a browser build the page answers after the call has returned, so these two calls return `TIMEOUT` even when the event is accepted. Do not call `RecordEvent` again because of that: every call sends an event.
 
+### Test mode
+
+Test mode is on in the Unreal editor and off in a packaged game. `RecordEvent` and `RecordStandardEvents` then send the event at once, marked as a test, and the Output Log shows what the service says about it (category `LogBlaziumTest`):
+
+```
+[Blazium test] level_1: accepted.
+[Blazium test] level_complete: accepted, but level_complete has no field scroe. Did you mean score?
+```
+
+Set the game and any registered build of it in `Config/DefaultGame.ini`:
+
+```ini
+[BlaziumGames]
+TestGameUid=<game_uid>
+TestBuildId=<build_id>
+```
+
+No launcher, sign-in or library is needed. Without the two values the event goes the normal way, and the log says so once. `TestMode=False` turns test mode off.
+
 ## Scripted API
 
 `FBlaziumApi::Get().RequestToken(TEXT("sapi"))` asks the host for a short-lived token for this game only. The plugin never mints a token and never reads the login token. The Blueprint node **Call Logic** (`UBlaziumSapi`) calls `https://sapi.blazium.online/v1/{game_uid}/{logic}` with that token, retries a 429 or 503 with the same `Idempotency-Key`, and asks for a fresh token once after a 401. Its **On Success** and **On Failure** pins give the status, the body, and the error key. Tick **Anonymous** for logic marked `auth = anonymous`. The audience `lobby` is also available from `RequestToken`. A token is not a Blueprint value, so it is not exposed to Blueprint. Never log or save one. This needs `blazium_api64.dll` or `libblazium_api.so` from SDK 2.1.0 or newer, such as the bundled one; an older library returns `sdk_too_old`.
