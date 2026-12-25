@@ -4,7 +4,7 @@ Unreal plugin `BlaziumGames` for [Blazium Games](https://blazium.games), a game 
 
 Download a release zip and copy the `BlaziumGames` folder to `Plugins/BlaziumGames`, then enable Blazium Games. Windows and Linux are the supported targets.
 
-The plugin ships `blazium_api64.dll` and `blazium_api64.lib` in `Binaries/Win64`, and `libblazium_api.so` in `Binaries/Linux`, from the [sdk-v2.3.10](https://github.com/blazium-games/games_sdk/releases/tag/sdk-v2.3.10) release. The libraries have their own terms, the [SDK agreement](https://github.com/blazium-games/games_sdk/blob/main/SDK_AGREEMENT.txt). On Linux the library supports x86-64 systems with glibc 2.28 and the libstdc++ of GCC 8, or newer. Debian 10, Ubuntu 20.04 and RHEL 8 are the oldest that have both. The plugin loads the library from beside the game executable and talks to the Blazium launcher on the player's machine. The native client part of this plugin does not call `api.blazium.online`; the player session described under [Player sign-in without the launcher](#player-sign-in-without-the-launcher-220) does, over HTTPS, and needs no library. macOS has no player build of the library.
+The plugin ships `blazium_api64.dll` and `blazium_api64.lib` in `Binaries/Win64`, and `libblazium_api.so` in `Binaries/Linux`, from the [sdk-v2.4.3](https://github.com/blazium-games/games_sdk/releases/tag/sdk-v2.4.3) release. The libraries have their own terms, the [SDK agreement](https://github.com/blazium-games/games_sdk/blob/main/SDK_AGREEMENT.txt). On Linux the library supports x86-64 systems with glibc 2.28 and the libstdc++ of GCC 8, or newer. Debian 10, Ubuntu 20.04 and RHEL 8 are the oldest that have both. The plugin loads the library from beside the game executable and talks to the Blazium launcher on the player's machine. The native client part of this plugin does not call `api.blazium.online`; the player session described under [Player sign-in without the launcher](#player-sign-in-without-the-launcher-220) does, over HTTPS, and needs no library. macOS has no player build of the library.
 
 Put `game.blaze` beside the game executable. This plugin does not read or write that file.
 
@@ -14,7 +14,7 @@ Put `game.blaze` beside the game executable. This plugin does not read or write 
 }
 ```
 
-`game_uid` is the project id on blazium.games. Add `"mode": "standalone"` to sign players in through the library with no launcher, and `"persist": true` to keep that sign-in between runs. No other keys are allowed.
+`game_uid` is the project id on blazium.games. Add `"mode": "standalone"` to sign players in through the library with no launcher, and `"persist": true` to keep that sign-in between runs. The library of SDK 2.4.0 also reads `"require_consent"`. No other keys are allowed.
 
 `UBlaziumSubsystem` ticks `RunCallbacks` while a client or dedicated-server session is open. Do not also call it every frame yourself. Blueprint nodes are in the Blazium category. Do not call client init and dedicated-server init in the same process.
 
@@ -66,15 +66,28 @@ const FString Bug = FBlaziumApi::Get().ReportBug(TEXT("player fell through the f
 FBlaziumApi::Get().RecordEvent(TEXT("level_complete"), TEXT("{\"score\":1200}"));
 ```
 
-Register the event name for the game first. The second argument is optional: a JSON object of at most 4 KiB. The desktop library cannot send fields yet, so there a call with fields returns `NOT_SUPPORTED` and nothing is sent.
+Register the event name for the game first. The second argument is optional: a JSON object of at most 4 KiB. On desktop, fields need the library of SDK 2.4.0 or newer. An older one returns `NOT_SUPPORTED` and nothing is sent.
 
-`RecordStandardEvents(BuildId, DeviceUid)` records `session_start`. In a browser build it is sent without a player or device id, `BuildId` must be the build the page is running, and a repeated call in one run counts once. On desktop, pass your own random id for the install as `DeviceUid`. Without one, all players share one id.
+`RecordStandardEvents(BuildId, DeviceUid)` records `session_start`. In a browser build it is sent without a player or device id, `BuildId` must be the build the page is running, and a repeated call in one run counts once. On desktop, leave `DeviceUid` empty: the library of SDK 2.4.0 makes its own random install id after the player agreed. With an older library all players then share one id.
 
 In a browser build the page answers after the call has returned, so these two calls return `TIMEOUT` even when the event is accepted. Do not call `RecordEvent` again because of that: every call sends an event.
 
+### Analytics and consent
+
+```cpp
+FBlaziumApi::Get().SetConsent(TEXT("{\"crashes\":true,\"errors\":true,\"performance\":true,\"usage\":true}"));
+FBlaziumApi::Get().LevelComplete(TEXT("w1-3"), TEXT("{\"score\":120}"));
+```
+
+There are typed calls for levels, currencies, items, purchases, ads, errors and screens, also as Blueprint nodes. On desktop they need the library of SDK 2.4.0 or newer; an older one returns `sdk_too_old`.
+
+With that library, set `"require_consent": true` in `game.blaze` (an older library refuses the file with this key), so that nothing is stored or sent before the player chose. Without it, events are sent until the player refuses. A refusal deletes the events that were not sent yet.
+
+In a browser build the page has one choice, `usage`, and one player group. Call `SetConsent` at each start there, because a refusal of error events is kept only for the run.
+
 ### Test mode
 
-Test mode is on in the Unreal editor and off in a packaged game. `RecordEvent` and `RecordStandardEvents` then send the event at once, marked as a test, and the Output Log shows what the service says about it (category `LogBlaziumTest`):
+Test mode is on in the Unreal editor and off in a packaged game. `RecordEvent`, `RecordStandardEvents` and the typed calls such as `LevelStart` then send the event at once, marked as a test, and the Output Log shows what the service says about it (category `LogBlaziumTest`):
 
 ```
 [Blazium test] level_1: accepted.
@@ -90,6 +103,21 @@ TestBuildId=<build_id>
 ```
 
 No launcher, sign-in or library is needed. Without the two values the event goes the normal way, and the log says so once. `TestMode=False` turns test mode off.
+
+### Launches that count for the store
+
+The [launch health](https://docs.blazium.games/docs/crash-reporting#launches-that-count-for-the-store) on a store page counts signed-in players only. Record the launch once per run, when your first screen is up:
+
+```cpp
+UBlaziumPlayerSession* Session = GetGameInstance()->GetSubsystem<UBlaziumPlayerSession>();
+Session->RecordLaunch(TEXT("<build_id>"), InstallId, static_cast<int32>((FPlatformTime::Seconds() - GStartTime) * 1000), bPlayerAgreed);
+```
+
+- `bPlayerAgreed` is the player's own yes to analytics. Nothing is sent when it is `false` or when nobody is signed in.
+- `InstallId` is a random id that you keep on the device, such as `FGuid::NewGuid().ToString(EGuidFormats::Digits).ToLower()` in your save game. Delete it when the player withdraws the yes.
+- Set `Session->OnLaunchRecorded` to learn if the launch counts. The player must hold the game, have a confirmed account and not work on it.
+- In the editor with test mode on, it is sent as a test and never counts.
+- An in-page browser build has no session of its own, so it sends nothing.
 
 ## Scripted API
 

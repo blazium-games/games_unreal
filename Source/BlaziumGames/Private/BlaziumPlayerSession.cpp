@@ -1,6 +1,7 @@
 #include "BlaziumPlayerSession.h"
 
 #include "BlaziumApi.h"
+#include "BlaziumTestMode.h"
 #include "BlaziumWebBackend.h"
 #include "HttpModule.h"
 #include "Interfaces/IHttpResponse.h"
@@ -13,6 +14,7 @@
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
 #include "GenericPlatform/GenericPlatformHttp.h"
+#include "Misc/Guid.h"
 
 // Platforms with a default store for the session between runs. Elsewhere it stays in memory unless the
 // game sets LoadSavedSession, SaveSession and ClearSavedSession.
@@ -410,11 +412,31 @@ FString FBlaziumSessionRules::Refusal(const FString& Body)
 FString FBlaziumSessionRules::NormalizeAudience(const FString& Audience)
 {
 	const FString Want = Audience.TrimStartAndEnd().ToLower();
-	if (Want == TEXT("sapi") || Want == TEXT("lobby") || Want == TEXT("server"))
+	if (Want == TEXT("sapi") || Want == TEXT("lobby") || Want == TEXT("server") || Want == TEXT("events"))
 	{
 		return Want;
 	}
 	return FString();
+}
+
+FString FBlaziumSessionRules::LaunchBody(const FString& InstallId, int32 BootMilliseconds, int64 Now, bool bTest)
+{
+	bool bZero = true;
+	for (const TCHAR Letter : InstallId)
+	{
+		if (!((Letter >= TEXT('0') && Letter <= TEXT('9')) || (Letter >= TEXT('a') && Letter <= TEXT('f'))))
+		{
+			return FString();
+		}
+		bZero = bZero && Letter == TEXT('0');
+	}
+	if (InstallId.Len() != 32 || bZero)
+	{
+		return FString();
+	}
+	const auto NewId = []() { return FGuid::NewGuid().ToString(EGuidFormats::Digits).ToLower(); };
+	return FString::Printf(TEXT("{%s\"partial\":true,\"events\":[{\"event\":\"boot_ok\",\"event_id\":\"%s\",\"session_id\":\"%s\",\"client_time\":%lld,\"anonymous\":false,\"install_id\":\"%s\",\"ms\":%d}]}"),
+		bTest ? TEXT("\"editor_test\":true,") : TEXT(""), *NewId(), *NewId(), Now, *InstallId, FMath::Clamp(BootMilliseconds, 0, 600000));
 }
 
 bool FBlaziumSessionRules::ReadClaims(const FString& Jwt, FString& OutUser, int64& OutExp, int64& OutIat)
@@ -611,7 +633,7 @@ void UBlaziumPlayerSession::SetState(EBlaziumSignInState Next)
 	Notify();
 }
 
-void UBlaziumPlayerSession::Http(const FString& Verb, const FString& Url, const FString& Body, const FString& Bearer, float TimeoutSeconds, TFunction<void(int32, const FString&)> Done)
+void UBlaziumPlayerSession::Http(const FString& Verb, const FString& Url, const FString& Body, const FString& Bearer, float TimeoutSeconds, TFunction<void(int32, const FString&)> Done, const TMap<FString, FString>& Headers)
 {
 	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Request = FHttpModule::Get().CreateRequest();
 	Request->SetURL(Url);
@@ -625,6 +647,10 @@ void UBlaziumPlayerSession::Http(const FString& Verb, const FString& Url, const 
 	if (!Bearer.IsEmpty())
 	{
 		Request->SetHeader(TEXT("Authorization"), TEXT("Bearer ") + Bearer);
+	}
+	for (const TPair<FString, FString>& Header : Headers)
+	{
+		Request->SetHeader(Header.Key, Header.Value);
 	}
 	if (TimeoutSeconds > 0.f)
 	{
@@ -1038,6 +1064,60 @@ void UBlaziumPlayerSession::GetToken(const FString& Audience, TFunction<void(boo
 				}
 				Done(true, Token, FString());
 			});
+	});
+}
+
+void UBlaziumPlayerSession::RecordLaunch(const FString& BuildId, const FString& InstallId, int32 BootMilliseconds, bool bPlayerAgreed)
+{
+	TWeakObjectPtr<UBlaziumPlayerSession> Weak(this);
+	const auto Tell = [Weak](bool bCounts, const FString& Code)
+	{
+		if (Weak.IsValid() && Weak->OnLaunchRecorded)
+		{
+			Weak->OnLaunchRecorded(bCounts, Code);
+		}
+	};
+	if (!bPlayerAgreed || !IsSignedIn())
+	{
+		Tell(false, bPlayerAgreed ? TEXT("not_logged_on") : TEXT("no_consent"));
+		return;
+	}
+	const bool bTest = FBlaziumTestMode::IsEnabled();
+	const FString Build = BuildId.TrimStartAndEnd();
+	const FString Body = FBlaziumSessionRules::LaunchBody(InstallId, BootMilliseconds, Now(), bTest);
+	if (Build.IsEmpty() || Body.IsEmpty())
+	{
+		Tell(false, TEXT("bad_request"));
+		return;
+	}
+	const FString Player = UserUid;
+	const auto Send = [Weak, Build, Body, Player, Tell](const FString& Token)
+	{
+		UBlaziumPlayerSession* Self = Weak.Get();
+		if (Self == nullptr || Self->Session.IsEmpty() || Self->UserUid != Player)
+		{
+			Tell(false, TEXT("not_logged_on")); // the player signed out meanwhile
+			return;
+		}
+		Self->Http(TEXT("POST"), TrimSlash(Self->ApiBase) + TEXT("/public/events"), Body, Token, 20.f, [Tell](int32 Status, const FString& Reply)
+		{
+			const bool bCounts = Status == 202 && FBlaziumSessionRules::JsonField(Reply, TEXT("verified")) == TEXT("true");
+			Tell(bCounts, Status == 202 ? FString() : Status == 0 ? FString(TEXT("service_unavailable")) : FString::Printf(TEXT("http_%d"), Status));
+		}, { { TEXT("X-App-Id"), Self->GameUid }, { TEXT("X-Build-Id"), Build } });
+	};
+	if (bTest)
+	{
+		Send(FString()); // a test never counts
+		return;
+	}
+	GetToken(TEXT("events"), [Send, Tell](bool bOk, const FString& Token, const FString& Code)
+	{
+		if (!bOk)
+		{
+			Tell(false, Code);
+			return;
+		}
+		Send(Token);
 	});
 }
 
