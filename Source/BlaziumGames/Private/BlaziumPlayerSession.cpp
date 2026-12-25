@@ -435,8 +435,9 @@ FString FBlaziumSessionRules::LaunchBody(const FString& InstallId, int32 BootMil
 		return FString();
 	}
 	const auto NewId = []() { return FGuid::NewGuid().ToString(EGuidFormats::Digits).ToLower(); };
-	return FString::Printf(TEXT("{%s\"partial\":true,\"events\":[{\"event\":\"boot_ok\",\"event_id\":\"%s\",\"session_id\":\"%s\",\"client_time\":%lld,\"anonymous\":false,\"install_id\":\"%s\",\"ms\":%d}]}"),
-		bTest ? TEXT("\"editor_test\":true,") : TEXT(""), *NewId(), *NewId(), Now, *InstallId, FMath::Clamp(BootMilliseconds, 0, 600000));
+	// With sent_at the service corrects client_time when the clock of this device is wrong.
+	return FString::Printf(TEXT("{%s\"sent_at\":%lld,\"partial\":true,\"events\":[{\"event\":\"boot_ok\",\"event_id\":\"%s\",\"session_id\":\"%s\",\"client_time\":%lld,\"anonymous\":false,\"install_id\":\"%s\",\"ms\":%d}]}"),
+		bTest ? TEXT("\"editor_test\":true,") : TEXT(""), Now, *NewId(), *NewId(), Now, *InstallId, FMath::Clamp(BootMilliseconds, 0, 600000));
 }
 
 bool FBlaziumSessionRules::ReadClaims(const FString& Jwt, FString& OutUser, int64& OutExp, int64& OutIat)

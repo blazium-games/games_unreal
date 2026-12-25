@@ -3,6 +3,7 @@
 #include "Async/Async.h"
 #include "Dom/JsonObject.h"
 #include "Misc/Guid.h"
+#include "Misc/SecureHash.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -486,7 +487,9 @@ FString FBlaziumWebBackend::BeginCall(const TCHAR* Godot, const FString& Params)
 	{
 		return Fail(TEXT("NO_HOST"), TEXT("window.Blazium is not available"));
 	}
-	const FString Key = FString::FromInt(Epoch) + TEXT("\n") + Godot + TEXT("\n") + Params;
+	// A bug report may carry a picture. Keep its hash as the key, not the megabytes.
+	const FString Call = Params.Len() > 4096 ? FMD5::HashBytes(reinterpret_cast<const uint8*>(*Params), Params.Len() * sizeof(TCHAR)) : Params;
+	const FString Key = FString::FromInt(Epoch) + TEXT("\n") + Godot + TEXT("\n") + Call;
 	if (const FString* Cached = Replies.Find(Key))
 	{
 		const FString Out = *Cached;

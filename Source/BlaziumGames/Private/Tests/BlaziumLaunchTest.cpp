@@ -11,7 +11,7 @@ bool FBlaziumLaunchTest::RunTest(const FString& Parameters)
 {
 	const FString Install = TEXT("5eed5eed5eed5eed5eed5eed5eed5eed");
 	const FString Body = FBlaziumSessionRules::LaunchBody(Install, 900, 1700000000, false);
-	TestTrue(TEXT("a launch"), Body.StartsWith(TEXT("{\"partial\":true,\"events\":[{\"event\":\"boot_ok\",\"event_id\":\"")));
+	TestTrue(TEXT("a launch"), Body.StartsWith(TEXT("{\"sent_at\":1700000000,\"partial\":true,\"events\":[{\"event\":\"boot_ok\",\"event_id\":\"")));
 	TestTrue(TEXT("of this install"), Body.EndsWith(TEXT("\"client_time\":1700000000,\"anonymous\":false,\"install_id\":\"5eed5eed5eed5eed5eed5eed5eed5eed\",\"ms\":900}]}")));
 	TestTrue(TEXT("a test is marked"), FBlaziumSessionRules::LaunchBody(Install, 900, 1700000000, true).StartsWith(TEXT("{\"editor_test\":true,")));
 	TestNotEqual(TEXT("ids are new"), Body, FBlaziumSessionRules::LaunchBody(Install, 900, 1700000000, false));
