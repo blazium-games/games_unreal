@@ -1,0 +1,155 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Templates/Function.h"
+#include "Templates/SharedPointer.h"
+
+class FJsonObject;
+
+// Sends analytics events on platforms without the Blazium library: Android, iOS and macOS.
+// Same rules as the library: every event is on disk before it is sent, a failed batch is sent again,
+// and a refusal deletes what waits together with the random install id. Use it from the game thread.
+class FBlaziumEventSender : public TSharedFromThis<FBlaziumEventSender>
+{
+public:
+	struct FReply
+	{
+		int32 Status = 0;
+		FString Body;
+		FString RetryAfter;
+	};
+	struct FRequest
+	{
+		FString Url;
+		TMap<FString, FString> Headers;
+		FString Body;
+	};
+	using FTransport = TFunction<void(const FRequest&, TFunction<void(const FReply&)>)>;
+
+	struct FOptions
+	{
+		FString Game;
+		FString Build;
+		FString Folder;
+		FString ApiBase;
+		// os, arch, channel, platform and what else each event says about the device.
+		TArray<TPair<FString, FString>> Device;
+		bool bRequireConsent = true;
+		bool bDebugBuild = false;
+		FTransport Transport;
+		TFunction<void(const FString&)> Warn;
+	};
+
+	static constexpr int32 MaxEventBytes = 4096;
+	static constexpr int32 MaxFields = 32;
+	static constexpr int32 MaxBatch = 100;
+	static constexpr int32 MaxRequestBytes = 256 * 1024;
+	static constexpr int64 MaxAge = 7 * 24 * 3600;
+
+	// Only a test changes these.
+	static int32 MaxQueueBytes;
+	static TFunction<int64()> Now;
+	static TFunction<double()> Running; // does not jump when the player changes the date
+	static bool bWithoutLibrary;
+
+	// The sender of this game, after ConfigureAnalytics on a platform without the library.
+	static TSharedPtr<FBlaziumEventSender> Current;
+	static FString Configure(const FString& Game, const FString& Build, bool bRequireConsent);
+	static FString NotConfigured();
+
+	explicit FBlaziumEventSender(FOptions&& InOptions);
+
+	FString Record(const FString& Name, const FString& FieldsJson);
+	FString StartSession();
+	FString EndSession();
+	FString SetGlobalFields(const FString& FieldsJson);
+	FString SetPlayerGroup(const FString& Group, const FString& Value);
+	FString SetConsent(const FString& ChoicesJson);
+	FString Flush();
+	FString ResetInstallId();
+	FString DeleteMyData();
+
+	// Call it each frame. It sends when enough waits or enough time has passed.
+	void Tick();
+	// The app goes to the background. The rest may never run again, so everything is on disk.
+	void Pause();
+	// After 30 minutes away a new session begins, and the old one ended when the app was left.
+	void Resume();
+
+	int32 Waiting() const { return Queue.Num(); }
+	FString GetInstallId() const { return InstallId; }
+
+private:
+	struct FEntry
+	{
+		FString Name;
+		FString Id;
+		FString Json;
+		int32 Bytes = 0;
+	};
+
+	bool UsageAllowed() const { return bUsage && (bDecided || !Options.bRequireConsent); }
+	bool ErrorsAllowed() const { return bErrors && (bDecided || !Options.bRequireConsent); }
+
+	FString Add(const FString& Name, const TSharedRef<FJsonObject>& Fields, const FString& Session, int64 At, bool bWithGlobals);
+	FString EndSessionAt(int64 At);
+	void RecoverSession();
+	void Forget();
+	void Drop(TFunctionRef<bool(const FEntry&)> Which, bool bSave = true);
+	void MakeRoom();
+	void EnsureInstallId();
+
+	void Send();
+	void SendNext();
+	void OnDeleted(const FReply& Reply);
+	void OnBatch(const TArray<FString>& Ids, const FString& FirstName, const FReply& Reply);
+	void Wait(const FReply& Reply);
+	FRequest Request(const TCHAR* Path, const FString& Body) const;
+	FString Batch(TArray<FString>& Ids, FString& FirstName) const;
+
+	void Load();
+	void SaveState();
+	void SaveQueue();
+	FString ConsentJson() const;
+	FString Path(const TCHAR* Name) const;
+	FString Read(const TCHAR* Name) const;
+	bool Write(const TCHAR* Name, const FString& Text) const;
+	void Delete(const TCHAR* Name) const;
+
+	FOptions Options;
+	FString Dir;
+
+	bool bDecided = false;
+	bool bCrashes = true;
+	bool bErrors = true;
+	bool bPerformance = true;
+	bool bUsage = true;
+
+	FString InstallId;
+	FString SessionId;
+	bool bSessionActive = false;
+	bool bSessionWanted = false; // starts when the player agrees
+	bool bBooted = false;
+	int64 SessionStarted = 0;
+	int64 PausedAt = 0;
+	int64 SessionCount = 0;
+	int64 PlayedSeconds = 0;
+	double LastSaved = 0;
+	FString OpenSession; // of an earlier run that did not end
+	int64 OpenStarted = 0;
+	int64 OpenSeen = 0;
+	TArray<TPair<FString, int64>> Attempts; // a map of FString does not tell "W1" from "w1"
+	TArray<FString> ToDelete;               // install ids whose data the service must still delete
+
+	TSharedRef<FJsonObject> Globals;
+	TSharedRef<FJsonObject> Groups;
+
+	TArray<FEntry> Queue;
+	int32 QueueBytes = 0;
+	bool bSending = false;
+	double LastSend = 0;
+	double NextTry = 0;
+	int32 Failures = 0;
+	int32 BatchLimit = MaxBatch;
+	FString Halted;
+};

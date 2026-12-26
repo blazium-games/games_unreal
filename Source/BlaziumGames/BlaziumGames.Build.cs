@@ -9,11 +9,12 @@ public class BlaziumGames : ModuleRules
 		{
 			"Core",
 			"CoreUObject",
+			"DeveloperSettings",
 			"Engine",
 			"HTTP",
 			"Json",
 		});
-		PrivateDependencyModuleNames.Add("Projects");
+		PrivateDependencyModuleNames.AddRange(new string[] { "EngineSettings", "Projects" });
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
 			RuntimeDependencies.Add("$(PluginDir)/Binaries/Win64/blazium_api64.dll");

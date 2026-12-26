@@ -54,6 +54,9 @@ public:
 	FString AdEvent(const FString& Action, const FString& AdType, const FString& FieldsJson = FString());
 	FString ErrorEvent(const FString& Severity, const FString& Message, const FString& FieldsJson = FString());
 	FString Screen(const FString& ScreenName, const FString& FieldsJson = FString());
+	// For Android, iOS and macOS, which have no Blazium library: call it before the other analytics calls, or fill
+	// in the project settings. With bRequireConsent nothing is stored or sent before SetConsent.
+	FString ConfigureAnalytics(const FString& GameUid, const FString& BuildId, bool bRequireConsent = true);
 	FString SetGlobalFields(const FString& FieldsJson);
 	// The browser page knows one group per player, so there only Value is used.
 	FString SetPlayerGroup(const FString& Group, const FString& Value);

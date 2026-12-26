@@ -4,11 +4,13 @@
 
 // On in the Unreal editor, never in a packaged game. RecordEvent and RecordStandardEvents then send the event
 // at once, marked as a test so it never counts as a player, and the Output Log shows what the service says
-// about it (category LogBlaziumTest). Set the game and any registered build of it in Config/DefaultGame.ini:
+// about it (category LogBlaziumTest). Set the game and any registered build of it in
+// Project Settings > Plugins > Blazium Games, which saves them in Config/DefaultGame.ini:
 //
 //   [BlaziumGames]
-//   TestGameUid=<game_uid>
-//   TestBuildId=<build_id>
+//   GameUid=<game_uid>
+//   BuildId=<build_id>
+//   TestGameUid=, TestBuildId=   ; only for another game or build in test mode
 //   TestMode=False        ; only to turn it off
 class BLAZIUMGAMES_API FBlaziumTestMode
 {

@@ -16,12 +16,15 @@ FString FBlaziumTestMode::GameUid;
 FString FBlaziumTestMode::BuildId;
 FString FBlaziumTestMode::ApiBase = TEXT("https://api.blazium.online/api/v1");
 
-static FString TestSetting(const FString& Value, const TCHAR* Key)
+static FString TestSetting(const FString& Value, const TCHAR* Key, const TCHAR* Otherwise)
 {
 	FString Found = Value;
-	if (Found.IsEmpty() && GConfig != nullptr)
+	for (const TCHAR* Name : { Key, Otherwise })
 	{
-		GConfig->GetString(TEXT("BlaziumGames"), Key, Found, GGameIni);
+		if (Found.TrimStartAndEnd().IsEmpty() && GConfig != nullptr)
+		{
+			GConfig->GetString(TEXT("BlaziumGames"), Name, Found, GGameIni);
+		}
 	}
 	return Found.TrimStartAndEnd();
 }
@@ -86,11 +89,11 @@ FString FBlaziumTestMode::Record(const FString& Name, const FString& FieldsJson,
 	{
 		return FString();
 	}
-	const FString Game = TestSetting(GameUid, TEXT("TestGameUid"));
+	const FString Game = TestSetting(GameUid, TEXT("TestGameUid"), TEXT("GameUid"));
 	FString Build = BuildIdOverride.TrimStartAndEnd();
 	if (Build.IsEmpty())
 	{
-		Build = TestSetting(BuildId, TEXT("TestBuildId"));
+		Build = TestSetting(BuildId, TEXT("TestBuildId"), TEXT("BuildId"));
 	}
 	if (Game.IsEmpty() || Build.IsEmpty())
 	{
@@ -98,7 +101,7 @@ FString FBlaziumTestMode::Record(const FString& Name, const FString& FieldsJson,
 		if (!bExplained)
 		{
 			bExplained = true;
-			PrintTest(TEXT("Test mode cannot check events yet. Set TestGameUid and TestBuildId under [BlaziumGames] in Config/DefaultGame.ini, or turn it off there with TestMode=False."), true);
+			PrintTest(TEXT("Test mode cannot check events yet. Set the game uid and the build id in Project Settings > Plugins > Blazium Games, or turn test mode off there."), true);
 		}
 		return FString();
 	}

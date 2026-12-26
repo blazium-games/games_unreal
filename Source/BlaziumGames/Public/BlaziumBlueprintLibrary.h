@@ -103,6 +103,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
 	static FString Screen(const FString& ScreenName, const FString& FieldsJson = TEXT(""));
 
+	// For Android, iOS and macOS. Not needed when the game uid and the build id are in the project settings.
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
+	static FString ConfigureAnalytics(const FString& GameUid, const FString& BuildId, bool bRequireConsent = true);
+
 	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
 	static FString SetGlobalFields(const FString& FieldsJson);
 

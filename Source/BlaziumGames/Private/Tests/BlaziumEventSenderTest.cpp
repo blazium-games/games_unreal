@@ -1,0 +1,432 @@
+#include "BlaziumEventSender.h"
+
+#include "BlaziumApi.h"
+#include "BlaziumTestMode.h"
+#include "HAL/FileManager.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Guid.h"
+#include "Misc/Paths.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlaziumEventSenderTest, "Blazium.EventSender",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+namespace
+{
+using FSender = FBlaziumEventSender;
+
+// A real folder with a made-up service and clock.
+struct FSenderTest
+{
+	explicit FSenderTest(FAutomationTestBase& InTest)
+		: Test(InTest)
+		, Now(FSender::Now)
+		, Running(FSender::Running)
+		, Room(FSender::MaxQueueBytes)
+		, bWithoutLibrary(FSender::bWithoutLibrary)
+		, Current(FSender::Current)
+		, Folder(FPaths::Combine(FPaths::ProjectIntermediateDir(), TEXT("BlaziumSender-") + FGuid::NewGuid().ToString()))
+	{
+		FSender::Now = [this]() { return Clock; };
+		FSender::Running = [this]() { return Uptime; };
+	}
+
+	~FSenderTest()
+	{
+		FSender::Now = Now;
+		FSender::Running = Running;
+		FSender::MaxQueueBytes = Room;
+		FSender::bWithoutLibrary = bWithoutLibrary;
+		FSender::Current = Current;
+		IFileManager::Get().DeleteDirectory(*Folder, false, true);
+	}
+
+	// The next start of the game on the same device.
+	TSharedRef<FSender> Start(bool bRequireConsent = true)
+	{
+		Sent.Empty();
+		Replies.Empty();
+		FSender::FOptions Options;
+		Options.Game = TEXT("game-1");
+		Options.Build = TEXT("build-1");
+		Options.Folder = Folder;
+		Options.ApiBase = TEXT("https://api.test");
+		Options.bRequireConsent = bRequireConsent;
+		for (const TCHAR* const* Field : { Device[0], Device[1], Device[2], Device[3], Device[4], Device[5] })
+		{
+			Options.Device.Emplace(Field[0], Field[1]);
+		}
+		Options.Transport = [this](const FSender::FRequest& Request, TFunction<void(const FSender::FReply&)> Done)
+		{
+			Sent.Add(Request);
+			if (Replies.Num() > 0)
+			{
+				const FSender::FReply Reply = Replies[0];
+				Replies.RemoveAt(0);
+				Done(Reply);
+			}
+		};
+		Options.Warn = [this](const FString& Line) { Warnings.Add(Line); };
+		return MakeShared<FSender>(MoveTemp(Options));
+	}
+
+	TSharedRef<FSender> Fresh(bool bAgreed = true)
+	{
+		IFileManager::Get().DeleteDirectory(*Folder, false, true);
+		Warnings.Empty();
+		Clock = 1798070400;
+		Uptime = 100;
+		const TSharedRef<FSender> Sender = Start();
+		if (bAgreed)
+		{
+			Sender->SetConsent(TEXT("{\"usage\":true,\"errors\":true}"));
+		}
+		return Sender;
+	}
+
+	void Reply(int32 Status, const TCHAR* Body = TEXT("{\"ok\":true,\"count\":1,\"rejected\":[]}"), const TCHAR* RetryAfter = TEXT(""))
+	{
+		Replies.Add({ Status, Body, RetryAfter });
+	}
+
+	FString File(const TCHAR* Name) const { return FPaths::Combine(Folder, TEXT("blazium-events"), TEXT("game-1"), Name); }
+
+	FString Files() const
+	{
+		TArray<FString> Names;
+		IFileManager::Get().FindFiles(Names, *File(TEXT("*")), true, false);
+		Names.Sort();
+		return FString::Join(Names, TEXT(","));
+	}
+
+	static int32 Count(const FSender::FRequest& Request)
+	{
+		TArray<FString> Parts;
+		Request.Body.ParseIntoArray(Parts, TEXT("\"event_id\""), false);
+		return Parts.Num() - 1;
+	}
+
+	static FString Id(const FSender::FRequest& Request)
+	{
+		const FString Key = TEXT("\"event_id\":\"");
+		const int32 At = Request.Body.Find(Key, ESearchCase::CaseSensitive);
+		return At < 0 ? FString() : Request.Body.Mid(At + Key.Len(), 32);
+	}
+
+	void Check(bool bOk, const FString& What) { Test.TestTrue(What, bOk); }
+
+	void Consent();
+	void Event();
+	void Refused();
+	void Sessions();
+	void Retries();
+	void BadEvents();
+	void FullFile();
+	void Deletion();
+	void Calls();
+
+	static constexpr const TCHAR* Device[6][2] = { { TEXT("app_version"), TEXT("1.2.0") }, { TEXT("platform"), TEXT("android") }, { TEXT("os"), TEXT("android") },
+		{ TEXT("arch"), TEXT("arm64") }, { TEXT("channel"), TEXT("stable") }, { TEXT("sdk_name"), TEXT("unreal-sdk") } };
+
+	FAutomationTestBase& Test;
+	TFunction<int64()> Now;
+	TFunction<double()> Running;
+	int32 Room;
+	bool bWithoutLibrary;
+	TSharedPtr<FSender> Current;
+	FString Folder;
+	int64 Clock = 0;
+	double Uptime = 0;
+	TArray<FSender::FRequest> Sent;
+	TArray<FSender::FReply> Replies;
+	TArray<FString> Warnings;
+};
+
+bool Has(const FString& Text, const TCHAR* Part)
+{
+	return Text.Contains(Part, ESearchCase::CaseSensitive);
+}
+
+void FSenderTest::Consent()
+{
+	TSharedPtr<FSender> Sender = Fresh(false);
+	Sender->StartSession();
+	const FString Answer = Sender->Record(TEXT("level_start"), TEXT("{\"level\":\"w1\"}"));
+	Uptime += 60;
+	Sender->Tick();
+	Sender->Flush();
+	Sender->Pause();
+	Check(Has(Answer, TEXT("consent_required")) && Sent.Num() == 0 && !FPaths::DirectoryExists(Folder) && Sender->GetInstallId().IsEmpty(), TEXT("nothing is stored or sent before the choice"));
+	Check(Has(Sender->SetConsent(TEXT("{\"everything\":true}")), TEXT("BAD_REQUEST")) && Has(Sender->SetConsent(TEXT("[]")), TEXT("BAD_REQUEST"))
+		&& Has(Sender->SetConsent(TEXT("{\"usage\":1}")), TEXT("BAD_REQUEST")) && !FPaths::DirectoryExists(Folder), TEXT("an unknown choice is refused"));
+
+	Check(Has(Sender->SetConsent(TEXT("{\"usage\":true}")), TEXT("\"has_install_id\":true")) && Sender->GetInstallId().Len() == 32, TEXT("the install id comes with the choice"));
+	Check(Has(Sender->Record(TEXT("error_event"), TEXT("{\"severity\":\"error\",\"message\":\"x\"}")), TEXT("consent_required")), TEXT("what was not asked is not allowed"));
+	Check(Sender->Waiting() == 2, TEXT("the session that waited starts"));
+	const FString Id = Sender->GetInstallId();
+	Sender = Start();
+	Check(Sender->GetInstallId() == Id && Sender->Waiting() == 2, TEXT("choice, id and waiting events survive a restart"));
+
+	Sender->SetConsent(TEXT("false"));
+	Check(Sender->Waiting() == 0 && Sender->GetInstallId().IsEmpty() && Has(Sender->Record(TEXT("level_1"), TEXT("")), TEXT("consent_required")), TEXT("a refusal deletes them"));
+	Check(Files() == TEXT("consent.json"), TEXT("only the choice is left: ") + Files());
+	Sender = Start(false);
+	Check(Has(Sender->Record(TEXT("level_1"), TEXT("")), TEXT("consent_required")), TEXT("a refusal holds without the setting too"));
+
+	Fresh(false);
+	Sender = Start(false);
+	Check(Has(Sender->Record(TEXT("level_1"), TEXT("")), TEXT("\"queued\":true")), TEXT("without the setting events go before a choice"));
+	Sender = Start();
+	Check(Sender->Waiting() == 0 && Files().IsEmpty(), TEXT("and are deleted when the setting is turned on"));
+}
+
+void FSenderTest::Event()
+{
+	TSharedPtr<FSender> Sender = Fresh();
+	Sender->Record(TEXT("level_start"), TEXT("{\"level\":\"w1-3\"}"));
+	Sender->Record(TEXT("level_start"), TEXT("{\"level\":\"w1-3\"}"));
+	Sender = Start();
+	Sender->SetGlobalFields(TEXT("{\"difficulty\":\"hard\",\"score\":9}"));
+	Sender->SetPlayerGroup(TEXT("team"), TEXT("red\t"));
+	Sender->Record(TEXT("level_complete"), TEXT("{ \"level\" : \"w1-3\", \"score\":120, \"part\":0.1, \"install_id\":\"mine\", \"note\":\"a \\\"b\\\", \u00e9\" }"));
+	Reply(202);
+	Clock += 7;
+	Sender->Flush();
+	const FSender::FRequest Request = Sent[0];
+	Check(Request.Url == TEXT("https://api.test/public/events") && Request.Headers.FindRef(TEXT("X-App-Id")) == TEXT("game-1") && Request.Headers.FindRef(TEXT("X-Build-Id")) == TEXT("build-1"), TEXT("the request names game and build"));
+	Check(Request.Body.StartsWith(TEXT("{\"os\":\"android\",\"arch\":\"arm64\",\"channel\":\"stable\",\"sent_at\":1798070407,\"partial\":true,\"events\":["), ESearchCase::CaseSensitive), TEXT("the batch: ") + Request.Body);
+	const FString Last = Request.Body.Mid(Request.Body.Find(TEXT("{\"event\""), ESearchCase::CaseSensitive, ESearchDir::FromEnd));
+	Check(Has(Last, TEXT("\"event\":\"level_complete\"")) && Has(Last, TEXT("\"client_time\":1798070400,")) && Has(Last, *(TEXT("\"install_id\":\"") + Sender->GetInstallId())) && !Has(Last, TEXT("mine")), TEXT("the envelope cannot be replaced: ") + Last);
+	Check(Has(Last, TEXT("\"score\":120")) && !Has(Last, TEXT("\"score\":9")) && Has(Last, TEXT("\"difficulty\":\"hard\"")) && Has(Last, TEXT("\"team\":\"red\\t\"")), TEXT("own fields win over global fields: ") + Last);
+	Check(Has(Last, TEXT("\"attempt\":2")) && Has(Last, TEXT("\"note\":\"a \\\"b\\\", \u00e9\"")), TEXT("attempts are counted between runs"));
+	Check(Sender->Waiting() == 0 && !FPaths::FileExists(File(TEXT("events.jsonl"))), TEXT("an accepted batch is gone"));
+}
+
+void FSenderTest::Refused()
+{
+	const TSharedRef<FSender> Sender = Fresh();
+	const TCHAR* const Bad[][2] = {
+		{ TEXT("Level"), TEXT("") }, { TEXT("level_1"), TEXT("[1]") }, { TEXT("level_1"), TEXT("{\"a\":b}") }, { TEXT("level_1"), TEXT("{a:1}") },
+		{ TEXT("level_start"), TEXT("") }, { TEXT("currency_earned"), TEXT("{\"currency\":\"gold\",\"amount\":0}") }, { TEXT("currency_spent"), TEXT("{\"currency\":\"gold\",\"amount\":\"5\"}") },
+		{ TEXT("purchase"), TEXT("{\"currency\":\"usd\",\"amount\":1,\"item_id\":\"a\"}") }, { TEXT("purchase"), TEXT("{\"currency\":\"USD\",\"amount\":4.99,\"item_id\":\"a\"}") },
+		{ TEXT("ad_event"), TEXT("{\"action\":\"seen\",\"ad_type\":\"video\"}") }, { TEXT("error_event"), TEXT("{\"severity\":\"bad\",\"message\":\"x\"}") } };
+	for (const TCHAR* const* Event : Bad)
+	{
+		Check(Has(Sender->Record(Event[0], Event[1]), TEXT("BAD_REQUEST")), FString(TEXT("refused here: ")) + Event[0] + TEXT(" ") + Event[1]);
+	}
+	Check(Has(Sender->Record(TEXT("level_1"), TEXT("{\"text\":\"") + FString::ChrN(4100, TEXT('x')) + TEXT("\"}")), TEXT("TOO_LARGE")), TEXT("an event above 4 KiB is refused"));
+	FString Fields = TEXT("{\"f\":1");
+	for (int32 Index = 0; Index < 25; ++Index)
+	{
+		Fields += FString::Printf(TEXT(",\"f%d\":1"), Index);
+	}
+	Check(Has(Sender->Record(TEXT("level_1"), Fields + TEXT("}")), TEXT("BAD_REQUEST")), TEXT("too many fields are refused, not cut off"));
+	Check(Sender->Waiting() == 0, TEXT("nothing of it waits"));
+	Check(Has(Sender->Record(TEXT("purchase"), TEXT("{\"currency\":\"USD\",\"amount\":499,\"item_id\":\"sword\"}")), TEXT("\"queued\":true")), TEXT("a right purchase waits"));
+}
+
+void FSenderTest::Sessions()
+{
+	TSharedPtr<FSender> Sender = Fresh();
+	Sender->StartSession();
+	Check(Has(Sender->StartSession(), TEXT("already_active")) && Sender->Waiting() == 2, TEXT("a session starts once, with boot_ok"));
+	Clock += 600;
+	Uptime += 600;
+	Reply(202);
+	Sender->Pause();
+	Check(Sent.Num() == 1 && Sender->Waiting() == 0, TEXT("leaving the app sends what waits"));
+	Clock += 1799;
+	Sender->Resume();
+	Check(Sender->Waiting() == 0, TEXT("a short break keeps the session"));
+	Sender->Pause();
+	Clock += 1800;
+	Sender->Resume();
+	Reply(202);
+	Sender->Flush();
+	FString Body = Sent[1].Body;
+	Check(Has(Body, TEXT("\"seconds\":2399")) && Has(Body, TEXT("\"ending\":\"clean\"")) && Has(Body, TEXT("\"session_count\":2")), TEXT("a long break ends it when the app was left: ") + Body);
+
+	Clock += 90;
+	Uptime += 60;
+	Sender->Tick();
+	Sender = Start();
+	Clock += 5000;
+	Sender->StartSession();
+	Reply(202);
+	Sender->Flush();
+	Body = Sent[0].Body;
+	Check(Has(Body, TEXT("\"seconds\":90")) && Has(Body, TEXT("\"ending\":\"recovered\"")) && Has(Body, TEXT("\"total_playtime_seconds\":2489")) && Has(Body, TEXT("\"session_count\":3")), TEXT("a killed game ends its session at the next start: ") + Body);
+	Clock += 5;
+	Check(Has(Sender->EndSession(), TEXT("\"queued\":true")) && Has(Sender->EndSession(), TEXT("no_session")), TEXT("a session ends once"));
+	Sender = Start();
+	Sender->StartSession();
+	Check(Sender->Waiting() == 3, TEXT("and is not ended again after a restart"));
+}
+
+void FSenderTest::Retries()
+{
+	TSharedPtr<FSender> Sender = Fresh();
+	Sender->Record(TEXT("level_1"), TEXT(""));
+	Sender->Tick();
+	Check(Sent.Num() == 0, TEXT("one event waits for others"));
+	Uptime += 30;
+	Reply(0, TEXT(""));
+	Sender->Tick();
+	Sender->Tick();
+	Check(Sent.Num() == 1 && Sender->Waiting() == 1, TEXT("without network it stays and waits"));
+	Uptime += 3;
+	Reply(200, TEXT("<html>Welcome to our hotel</html>"));
+	Sender->Flush();
+	Check(Sent.Num() == 2 && Sender->Waiting() == 1, TEXT("a sign-in page of a network is no answer"));
+	Uptime += 6;
+	Reply(429, TEXT("{}"), TEXT("120"));
+	Sender->Flush();
+	Uptime += 119;
+	Sender->Flush();
+	Sender->Tick();
+	Check(Sent.Num() == 3, TEXT("it waits as long as the service asks"));
+	Uptime += 1;
+	Reply(202, TEXT("{\"ok\":true,\"count\":0,\"rejected\":[{\"index\":0,\"code\":4158,\"message\":\"unknown event\"}]}"));
+	Sender->Flush();
+	Check(Sent.Num() == 4 && Id(Sent[0]) == Id(Sent[3]) && Sender->Waiting() == 0 && Warnings.Contains(TEXT("unknown event")), TEXT("the same event goes again, and a refusal is said"));
+
+	for (int32 Index = 0; Index < 120; ++Index)
+	{
+		Sender->Record(TEXT("level_1"), TEXT(""));
+	}
+	Reply(202);
+	Reply(202);
+	Sender->Tick();
+	Check(Sent.Num() == 6 && Count(Sent[4]) == 100 && Count(Sent[5]) == 20, TEXT("50 events go at once, 100 in a request"));
+
+	Sender->Record(TEXT("level_1"), TEXT(""));
+	Check(Start()->Waiting() == 1, TEXT("it is on disk"));
+	FFileHelper::SaveStringToFile(TEXT("{\"event\":\"level_2\",\"ev"), *File(TEXT("events.jsonl")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
+	Check(Start()->Waiting() == 1, TEXT("half a line is left out"));
+	Clock += 7 * 24 * 3600 + 1;
+	Check(Start()->Waiting() == 0, TEXT("after 7 days it is deleted"));
+}
+
+void FSenderTest::BadEvents()
+{
+	const TSharedRef<FSender> Sender = Fresh();
+	for (int32 Index = 0; Index < 4; ++Index)
+	{
+		Sender->Record(FString::Printf(TEXT("level_%d"), Index), TEXT(""));
+	}
+	// 4 refused, 2 accepted, 2 refused, 1 accepted, then the wrong one alone.
+	const TCHAR* const No = TEXT("{\"error\":{\"code\":4000,\"message\":\"no\"}}");
+	Reply(400, No);
+	Reply(202);
+	Reply(400, No);
+	Reply(202);
+	Reply(400, No);
+	Sender->Flush();
+	Check(Sent.Num() == 5 && Sender->Waiting() == 0 && Warnings.Num() == 1 && Warnings[0].StartsWith(TEXT("level_3 was refused")), TEXT("one wrong event does not take the others with it"));
+
+	Sender->Record(TEXT("level_1"), TEXT(""));
+	Reply(403, TEXT("{\"success\":false,\"error\":{\"code\":4030,\"message\":\"Unknown build id for this app\"}}"));
+	Sender->Flush();
+	Uptime += 1000;
+	Sender->Tick();
+	Check(Sent.Num() == 6 && Sender->Waiting() == 1 && Has(Sender->Flush(), TEXT("Unknown build id")), TEXT("an unknown build stops sending"));
+}
+
+void FSenderTest::FullFile()
+{
+	const TSharedRef<FSender> Sender = Fresh();
+	FSender::MaxQueueBytes = 20000;
+	Sender->Record(TEXT("purchase"), TEXT("{\"currency\":\"USD\",\"amount\":499,\"item_id\":\"sword\"}"));
+	Sender->Record(TEXT("level_start"), TEXT("{\"level\":\"w1\"}"));
+	for (int32 Index = 0; Index < 200; ++Index)
+	{
+		Sender->Record(TEXT("custom"), TEXT(""));
+	}
+	FString Text;
+	FFileHelper::LoadFileToString(Text, *File(TEXT("events.jsonl")));
+	Check(Text.Len() <= 20000 && Has(Text, TEXT("\"purchase\"")) && Has(Text, TEXT("\"level_start\"")) && Start()->Waiting() == Sender->Waiting(), TEXT("a full file loses its oldest own events first"));
+	FSender::MaxQueueBytes = Room;
+}
+
+void FSenderTest::Deletion()
+{
+	TSharedPtr<FSender> Sender = Fresh();
+	Sender->StartSession();
+	FString Id = Sender->GetInstallId();
+	Reply(0, TEXT(""));
+	Check(Has(Sender->DeleteMyData(), TEXT("\"deleted_local\":true")) && Sender->Waiting() == 0 && Sender->GetInstallId().IsEmpty(), TEXT("the data here is deleted at once"));
+	Check(Sent[0].Url == TEXT("https://api.test/public/telemetry/delete") && Sent[0].Body == TEXT("{\"install_id\":\"") + Id + TEXT("\"}"), TEXT("the service is asked"));
+	Sender = Start();
+	Reply(200, TEXT("{\"ok\":true}"));
+	Sender->Tick();
+	Check(Sent.Num() == 1 && Has(Sent[0].Body, *Id), TEXT("again after a restart when it could not be reached"));
+	Start()->Tick();
+	Check(Sent.Num() == 0, TEXT("and only until it answered"));
+
+	Sender = Fresh();
+	Id = Sender->GetInstallId();
+	Sender->Record(TEXT("level_1"), TEXT(""));
+	Sender->ResetInstallId();
+	Check(Sender->Waiting() == 0 && Sender->GetInstallId().Len() == 32 && Sender->GetInstallId() != Id && Sent.Num() == 0, TEXT("a reset gives a new id"));
+}
+
+void FSenderTest::Calls()
+{
+	const TSharedRef<FSender> Sender = Fresh(false);
+	FBlaziumApi& Api = FBlaziumApi::Get();
+	FSender::bWithoutLibrary = true;
+	FSender::Current.Reset();
+	Check(Has(Api.LevelStart(TEXT("w1")), TEXT("NOT_CONFIGURED")) && Has(Api.SetConsent(TEXT("true")), TEXT("NOT_CONFIGURED")), TEXT("without the ids each call says so"));
+	Check(Has(Api.ConfigureAnalytics(TEXT(""), TEXT("build-1")), TEXT("BAD_REQUEST")), TEXT("both ids are needed"));
+	FSender::Current = Sender;
+	Check(Has(Api.StartSession(), TEXT("consent_required")), TEXT("no session before the choice"));
+	Api.SetConsent(TEXT("{\"errors\":true,\"usage\":true}"));
+	Check(Sender->Waiting() == 2, TEXT("it starts with the choice"));
+	Api.LevelStart(TEXT("w\n1"));
+	Api.CurrencyEarned(TEXT("gold"), 12.5);
+	Api.Purchase(TEXT("USD"), 499, TEXT("sword"), TEXT("{\"store\":\"steam\"}"));
+	Api.AdEvent(TEXT("shown"), TEXT("banner"));
+	Api.ErrorEvent(TEXT("warning"), TEXT("low memory"));
+	Api.Screen(TEXT("shop"));
+	Api.EndSession();
+	Reply(202);
+	Api.FlushEvents();
+	const FString Body = Sent.Num() > 0 ? Sent[0].Body : FString();
+	Check(Sent.Num() == 1 && Count(Sent[0]) == 9 && Has(Body, TEXT("\"level\":\"w\\n1\"")) && Has(Body, TEXT("\"amount\":12.5")) && Has(Body, TEXT("\"store\":\"steam\"")) && Has(Body, TEXT("\"screen\":\"shop\"")) && Has(Body, TEXT("\"session_end\"")), TEXT("each call reaches the sender: ") + Body);
+	Check(Has(Api.RecordStandardEvents(TEXT("build-1"), TEXT("")), TEXT("\"queued\":true")), TEXT("the standard events start a session"));
+}
+}
+
+bool FBlaziumEventSenderTest::RunTest(const FString& Parameters)
+{
+	// Test mode would take the calls below when the project has a game uid.
+	bool bTestMode = true;
+	const bool bHadTestMode = GConfig->GetBool(TEXT("BlaziumGames"), TEXT("TestMode"), bTestMode, GGameIni);
+	GConfig->SetBool(TEXT("BlaziumGames"), TEXT("TestMode"), false, GGameIni);
+	{
+		FSenderTest Run(*this);
+		Run.Consent();
+		Run.Event();
+		Run.Refused();
+		Run.Sessions();
+		Run.Retries();
+		Run.BadEvents();
+		Run.FullFile();
+		Run.Deletion();
+		Run.Calls();
+	}
+	if (bHadTestMode)
+	{
+		GConfig->SetBool(TEXT("BlaziumGames"), TEXT("TestMode"), bTestMode, GGameIni);
+	}
+	else
+	{
+		GConfig->RemoveKey(TEXT("BlaziumGames"), TEXT("TestMode"), GGameIni);
+	}
+	return true;
+}
+
+#endif
