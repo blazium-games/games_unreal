@@ -363,6 +363,11 @@ FString UBlaziumBlueprintLibrary::Screen(const FString& ScreenName, const FStrin
 	return FBlaziumApi::Get().Screen(ScreenName, FieldsJson);
 }
 
+FString UBlaziumBlueprintLibrary::ConfigureAnalytics(const FString& GameUid, const FString& BuildId, bool bRequireConsent)
+{
+	return FBlaziumApi::Get().ConfigureAnalytics(GameUid, BuildId, bRequireConsent);
+}
+
 FString UBlaziumBlueprintLibrary::SetGlobalFields(const FString& FieldsJson)
 {
 	return FBlaziumApi::Get().SetGlobalFields(FieldsJson);

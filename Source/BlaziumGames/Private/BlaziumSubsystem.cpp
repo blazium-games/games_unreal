@@ -1,16 +1,66 @@
 #include "BlaziumSubsystem.h"
 
 #include "BlaziumApi.h"
+#include "BlaziumEventSender.h"
+#include "BlaziumGamesSettings.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/CoreDelegates.h"
 
 namespace
 {
 UBlaziumSubsystem* GCallbackOwner = nullptr;
 }
 
+void UBlaziumSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	const UBlaziumGamesSettings* Settings = GetDefault<UBlaziumGamesSettings>();
+	if (FBlaziumEventSender::bWithoutLibrary && !Settings->GameUid.IsEmpty() && !Settings->BuildId.IsEmpty())
+	{
+		FBlaziumApi::Get().ConfigureAnalytics(Settings->GameUid, Settings->BuildId, Settings->RequireConsent);
+	}
+	SessionTries = Settings->AutomaticSession ? 60 : 0;
+	LeftApp = FCoreDelegates::ApplicationWillEnterBackgroundDelegate.AddLambda([]()
+	{
+		if (FBlaziumEventSender::Current.IsValid())
+		{
+			FBlaziumEventSender::Current->Pause();
+		}
+	});
+	CameBack = FCoreDelegates::ApplicationHasEnteredForegroundDelegate.AddLambda([]()
+	{
+		if (FBlaziumEventSender::Current.IsValid())
+		{
+			FBlaziumEventSender::Current->Resume();
+		}
+	});
+}
+
+// The library takes the session only after InitClient, and the sender only after ConfigureAnalytics.
+void UBlaziumSubsystem::StartAnalyticsSession()
+{
+	const double Now = FPlatformTime::Seconds();
+	if (SessionTries > 0 && Now >= NextSessionTry)
+	{
+		NextSessionTry = Now + 1;
+		bSessionStarted = FBlaziumApi::Get().StartSession().StartsWith(TEXT("{\"ok\":true"));
+		SessionTries = bSessionStarted ? 0 : SessionTries - 1;
+	}
+}
+
 void UBlaziumSubsystem::Deinitialize()
 {
+	FCoreDelegates::ApplicationWillEnterBackgroundDelegate.Remove(LeftApp);
+	FCoreDelegates::ApplicationHasEnteredForegroundDelegate.Remove(CameBack);
+	if (bSessionStarted)
+	{
+		bSessionStarted = false;
+		FBlaziumApi::Get().EndSession();
+	}
 	if (GCallbackOwner == this)
 	{
+		// What waits is on disk and goes at the next start. In the editor the next run may use other ids.
+		FBlaziumEventSender::Current.Reset();
 		GCallbackOwner = nullptr;
 	}
 	Super::Deinitialize();
@@ -40,6 +90,14 @@ void UBlaziumSubsystem::Tick(float DeltaTime)
 	{
 		Api.RunServerCallbacks();
 	}
+	if (const TSharedPtr<FBlaziumEventSender> Sender = FBlaziumEventSender::Current)
+	{
+		Sender->Tick();
+	}
+	if (Api.IsClientSession() || FBlaziumEventSender::Current.IsValid())
+	{
+		StartAnalyticsSession();
+	}
 }
 
 TStatId UBlaziumSubsystem::GetStatId() const
@@ -50,5 +108,5 @@ TStatId UBlaziumSubsystem::GetStatId() const
 bool UBlaziumSubsystem::IsTickable() const
 {
 	const FBlaziumApi& Api = FBlaziumApi::Get();
-	return Api.IsClientSession() || Api.IsServerSession();
+	return Api.IsClientSession() || Api.IsServerSession() || FBlaziumEventSender::Current.IsValid();
 }

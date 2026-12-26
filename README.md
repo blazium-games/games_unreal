@@ -83,6 +83,24 @@ There are typed calls for levels, currencies, items, purchases, ads, errors and 
 
 With that library, set `"require_consent": true` in `game.blaze` (an older library refuses the file with this key), so that nothing is stored or sent before the player chose. Without it, events are sent until the player refuses. A refusal deletes the events that were not sent yet.
 
+#### Android, iOS and macOS
+
+There is no Blazium library for these platforms. From 2.6.0 the plugin sends the events itself:
+
+- Enter the game uid and the id of this build in **Project Settings > Plugins > Blazium Games**, or call `ConfigureAnalytics(GameUid, BuildId)`. Until then each call answers `NOT_CONFIGURED`.
+- Nothing is stored or sent before `SetConsent`. Turn **Require Consent** off only when you do not have to ask.
+- Events wait in the game's `Saved/blazium-events` folder, at most 5 MiB and 7 days, and go again after a failed request.
+- An event names the app version, platform, processor type, system version, Unreal version and language. It has a random id of this installation, and no serial number or advertising id.
+- `DeleteMyData()` deletes everything on the device at once and asks the service to delete its part, again at the next start when it cannot be reached.
+
+This code was built and tested in the Unreal 5.9 editor for Win64 only. No Android, iOS or macOS build was made here, so try it on a device before you rely on it.
+
+#### Sessions
+
+Turn on **Automatic Session** in the same settings to start the session with the game and end it with the game. It is off, because your game may already call `StartSession` and `EndSession`. On Android, iOS and macOS the plugin also sends what waits when the player leaves the app, and starts a new session after 30 minutes away.
+
+#### Browser
+
 In a browser build the page has one choice, `usage`, and one player group. Call `SetConsent` at each start there, because a refusal of error events is kept only for the run.
 
 ### Test mode
@@ -94,13 +112,15 @@ Test mode is on in the Unreal editor and off in a packaged game. `RecordEvent`, 
 [Blazium test] level_complete: accepted, but level_complete has no field scroe. Did you mean score?
 ```
 
-Set the game and any registered build of it in `Config/DefaultGame.ini`:
+Set the game and any registered build of it in **Project Settings > Plugins > Blazium Games**, which saves them in `Config/DefaultGame.ini`:
 
 ```ini
 [BlaziumGames]
-TestGameUid=<game_uid>
-TestBuildId=<build_id>
+GameUid=<game_uid>
+BuildId=<build_id>
 ```
+
+`TestGameUid` and `TestBuildId` name another game or build for test mode only.
 
 No launcher, sign-in or library is needed. Without the two values the event goes the normal way, and the log says so once. `TestMode=False` turns test mode off.
 
