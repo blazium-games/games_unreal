@@ -66,6 +66,9 @@ public:
 	FString FlushEvents();
 	FString ResetInstallId();
 	FString DeleteMyData();
+	// The raw answers. FBlaziumRemoteConfig reads single values from them.
+	FString FetchRemoteConfig();
+	FString RemoteConfig();
 	FString Progress();
 	FString SetPresence(const FString& Status);
 	FString PatchNotices();
@@ -124,6 +127,7 @@ private:
 	FBlaziumApi() = default;
 	~FBlaziumApi() = default;
 
+	FString Choose(const FString& ChoicesJson);
 	bool EnsureLoaded();
 	struct FNative;
 	FNative* Native = nullptr;

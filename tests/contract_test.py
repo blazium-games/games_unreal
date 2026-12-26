@@ -3,7 +3,7 @@ import hashlib
 import re
 import sys
 
-# Keep this list aligned with games_sdk/public/blazium/blazium_api_flat.h (sdk-v2.4.3).
+# Keep this list aligned with games_sdk/public/blazium/blazium_api_flat.h (sdk-v2.4.8).
 SYMBOLS = [
     "BlaziumAPI_InitFlat",
     "BlaziumAPI_Shutdown",
@@ -81,14 +81,16 @@ SYMBOLS = [
     "BlaziumAPI_FlushEvents",
     "BlaziumAPI_ResetInstallId",
     "BlaziumAPI_DeleteMyData",
+    "BlaziumAPI_FetchRemoteConfig",
+    "BlaziumAPI_RemoteConfig",
 ]
 
-# The player library from the sdk-v2.4.3 release of games_sdk. Copy new files from a release after
+# The player library from the sdk-v2.4.8 release of games_sdk. Copy new files from a release after
 # checking its SHA256SUMS.txt, and update these hashes and the version in README.md.
 LIBRARY = {
-    "Binaries/Win64/blazium_api64.dll": "34524cf7145e62f7aa56bf739b5055ca40045d4a5f6a42e1c733ed2abfe1c382",
-    "Binaries/Win64/blazium_api64.lib": "eb83eb117b7af9e617211f2a164ebb6fc4b91a510fe90b6efc6bffd76dff76e4",
-    "Binaries/Linux/libblazium_api.so": "32a38909a420c301b93f88741b09b6e3c07bb713de6189589258bfaf093277fa",
+    "Binaries/Win64/blazium_api64.dll": "2e714ce4f6a438e44963ceac229d9beb36443d30441263afa5db1e9cafddbef2",
+    "Binaries/Win64/blazium_api64.lib": "8c32c6f33027ecbf1c0e0ca3ddc5f56da52d30e69e220546e432aa0868011b28",
+    "Binaries/Linux/libblazium_api.so": "d5dbd575f7a02d9522fdb34cb1c61ed5ab2f05033114e30fb940438de0cea53d",
 }
 for file, want in LIBRARY.items():
     data = Path(file).read_bytes()
@@ -292,6 +294,9 @@ expected = {
     "FlushEvents": ("Call", "analytics.flush"),
     "ResetInstallId": ("Call", "analytics.resetInstallId"),
     "DeleteMyData": ("Call", "analytics.deleteMyData"),
+    "FetchRemoteConfig": ("Call", "config.configure"),
+    "RefreshRemoteConfig": ("Call", "config.refresh"),
+    "RemoteConfig": ("Call", "config.getAll"),
     "Progress": ("Call", "player.progress"),
     "SetPresence": ("Call", "social.setPresence"),
     "PatchNotices": ("Call", "patches.notices"),
@@ -339,7 +344,7 @@ for key in ("event", "fields", "launch_batch", "partial", "request_id", "build_i
         print("web event message is missing " + key)
         sys.exit(1)
 js = Path("Web/blazium_bridge.js").read_text(encoding="utf-8")
-if "window.Blazium" not in js or "godotCall" not in js or "/blazium/token" not in js:
+if "window.Blazium" not in js or "godotCall" not in js or "/blazium/token" not in js or "BlaziumWeb_ErrorsRefused" not in js:
     print("web bridge does not call the host")
     sys.exit(1)
 for banned in (

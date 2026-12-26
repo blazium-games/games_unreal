@@ -1,6 +1,7 @@
 #include "BlaziumApi.h"
 
 #include "BlaziumEventSender.h"
+#include "BlaziumMetricSender.h"
 #include "BlaziumPlayerSession.h"
 #include "BlaziumScreenshot.h"
 #include "BlaziumTestMode.h"
@@ -112,6 +113,8 @@ struct FBlaziumApi::FNative
 	CStrFn BlaziumAPI_FlushEvents = nullptr;
 	CStrFn BlaziumAPI_ResetInstallId = nullptr;
 	CStrFn BlaziumAPI_DeleteMyData = nullptr;
+	CStrFn BlaziumAPI_FetchRemoteConfig = nullptr;
+	CStrFn BlaziumAPI_RemoteConfig = nullptr;
 };
 
 namespace
@@ -289,6 +292,8 @@ bool FBlaziumApi::EnsureLoaded()
 	BindExport(Dll, TEXT("BlaziumAPI_FlushEvents"), Native->BlaziumAPI_FlushEvents);
 	BindExport(Dll, TEXT("BlaziumAPI_ResetInstallId"), Native->BlaziumAPI_ResetInstallId);
 	BindExport(Dll, TEXT("BlaziumAPI_DeleteMyData"), Native->BlaziumAPI_DeleteMyData);
+	BindExport(Dll, TEXT("BlaziumAPI_FetchRemoteConfig"), Native->BlaziumAPI_FetchRemoteConfig);
+	BindExport(Dll, TEXT("BlaziumAPI_RemoteConfig"), Native->BlaziumAPI_RemoteConfig);
 	return true;
 }
 
@@ -1550,6 +1555,13 @@ FString FBlaziumApi::EndSession()
 
 FString FBlaziumApi::SetConsent(const FString& ChoicesJson)
 {
+	const FString Answer = Choose(ChoicesJson);
+	FBlaziumMetricSender::Get().Consent(ChoicesJson, Answer);
+	return Answer;
+}
+
+FString FBlaziumApi::Choose(const FString& ChoicesJson)
+{
 #if BLAZIUM_WEB
 	return FBlaziumWebBackend::Get().SetConsent(ChoicesJson);
 #else
@@ -1587,6 +1599,7 @@ FString FBlaziumApi::ResetInstallId()
 
 FString FBlaziumApi::DeleteMyData()
 {
+	FBlaziumMetricSender::Get().Forget();
 #if BLAZIUM_WEB
 	return FBlaziumWebBackend::Get().Send(TEXT("DeleteMyData"), TEXT("{}"));
 #else
@@ -1594,5 +1607,29 @@ FString FBlaziumApi::DeleteMyData()
 	if (Mode != EMode::Client || Native == nullptr) { return NoStandalone(false); }
 	if (Native->BlaziumAPI_DeleteMyData == nullptr) { return NoStandalone(true); }
 	return CopyUtf8(Native->BlaziumAPI_DeleteMyData());
+#endif
+}
+
+FString FBlaziumApi::FetchRemoteConfig()
+{
+#if BLAZIUM_WEB
+	return FBlaziumWebBackend::Get().Send(TEXT("FetchRemoteConfig"), TEXT("{}"));
+#else
+	if (FBlaziumEventSender::bWithoutLibrary) { return FBlaziumEventSender::Current.IsValid() ? FBlaziumEventSender::Current->FetchConfig() : FBlaziumEventSender::NotConfigured(); }
+	if (Mode != EMode::Client || Native == nullptr) { return NoStandalone(false); }
+	if (Native->BlaziumAPI_FetchRemoteConfig == nullptr) { return NoStandalone(true); }
+	return CopyUtf8(Native->BlaziumAPI_FetchRemoteConfig());
+#endif
+}
+
+FString FBlaziumApi::RemoteConfig()
+{
+#if BLAZIUM_WEB
+	return FBlaziumWebBackend::Get().Send(TEXT("RemoteConfig"), TEXT("{}"));
+#else
+	if (FBlaziumEventSender::bWithoutLibrary) { return FBlaziumEventSender::Current.IsValid() ? FBlaziumEventSender::Current->ConfigState() : FBlaziumEventSender::NotConfigured(); }
+	if (Mode != EMode::Client || Native == nullptr) { return NoStandalone(false); }
+	if (Native->BlaziumAPI_RemoteConfig == nullptr) { return NoStandalone(true); }
+	return CopyUtf8(Native->BlaziumAPI_RemoteConfig());
 #endif
 }

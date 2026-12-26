@@ -17,12 +17,15 @@ public:
 		int32 Status = 0;
 		FString Body;
 		FString RetryAfter;
+		FString Etag;
 	};
 	struct FRequest
 	{
 		FString Url;
 		TMap<FString, FString> Headers;
 		FString Body;
+		FString Verb = TEXT("POST");
+		float Timeout = 30.0f;
 	};
 	using FTransport = TFunction<void(const FRequest&, TFunction<void(const FReply&)>)>;
 
@@ -69,6 +72,12 @@ public:
 	FString ResetInstallId();
 	FString DeleteMyData();
 
+	// Remote config where the plugin has to ask itself. Same rules as the library: it works after a "no" too, but only
+	// a player who agreed gets a share key and can be in a test. The install id is never sent with it.
+	FString FetchConfig();
+	FString ConfigState() const;
+	static FString Sha256(const FString& Text);
+
 	// Call it each frame. It sends when enough waits or enough time has passed.
 	void Tick();
 	// The app goes to the background. The rest may never run again, so everything is on disk.
@@ -78,6 +87,7 @@ public:
 
 	int32 Waiting() const { return Queue.Num(); }
 	FString GetInstallId() const { return InstallId; }
+	bool PerformanceAccepted() const { return bDecided && bPerformance; }
 
 private:
 	struct FEntry
@@ -98,6 +108,12 @@ private:
 	void Drop(TFunctionRef<bool(const FEntry&)> Which, bool bSave = true);
 	void MakeRoom();
 	void EnsureInstallId();
+
+	void ConfigTick();
+	void OnConfig(int32 Player, const FReply& Reply);
+	void ForgetTests();
+	void LoadConfig();
+	void SaveConfig() const;
 
 	void Send();
 	void SendNext();
@@ -152,4 +168,27 @@ private:
 	int32 Failures = 0;
 	int32 BatchLimit = MaxBatch;
 	FString Halted;
+
+	TSharedRef<FJsonObject> ConfigValues;
+	TSharedRef<FJsonObject> ConfigTests; // test to version
+	FString ConfigVersion;
+	FString ConfigEtag;
+	int32 ConfigRevision = 0;
+	int32 ConfigPlayer = 0; // moves on with the install id, so a late answer is not used for another one
+	bool bConfigWanted = false;
+	bool bConfigSending = false;
+	double ConfigNext = 0;
 };
+
+// Helpers of the sender that the metrics use too.
+namespace BlaziumEvents
+{
+FString Fail(const TCHAR* Code, const FString& Message);
+FString Bad(const FString& Message);
+TSharedPtr<FJsonObject> Parse(const FString& Json);
+FString Text(const TSharedPtr<FJsonObject>& Object, const TCHAR* Key);
+FString Id(const TSharedPtr<FJsonObject>& Object, const TCHAR* Key);
+FString NewId();
+void Http(const FBlaziumEventSender::FRequest& In, TFunction<void(const FBlaziumEventSender::FReply&)> Done);
+TArray<TPair<FString, FString>> Device();
+}

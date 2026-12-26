@@ -34,13 +34,17 @@ public:
 	// The page's own analytics, which keeps the player's choice. RecordEvent does not ask for it.
 	FString TrackEvent(const FString& Name, const FString& FieldsJson);
 	FString SetGlobalFields(const FString& FieldsJson);
-	// The page has one choice, usage. A refusal of error events is kept for this run.
+	// The page has one choice, usage. A refusal of error events is kept in the browser.
 	FString SetConsent(const FString& ChoicesJson);
 	// Sends a call each time, also when the same call was answered before.
 	FString Send(const TCHAR* ApiName, const FString& ParamsJson);
 #if WITH_DEV_AUTOMATION_TESTS
 	// Stands in for window.Blazium: method, params, request id. Answer with Complete.
 	static TFunction<void(const FString&, const FString&, int32)> TestHost;
+	// Stands in for the browser's storage, see BlaziumWeb_ErrorsRefused.
+	static TFunction<int32(int32)> TestErrorsStore;
+	// As after a reload of the page.
+	void ReloadChoice() { ErrorsRefused.Reset(); }
 #endif
 	void CallMapped(const FString& ApiName, const FString& ParamsJson, TFunction<void(const FString&)> Done);
 	void Complete(int32 RequestId, const FString& Reply);
@@ -83,7 +87,10 @@ private:
 	};
 
 	FString StoredAppId;
-	bool bErrorsRefused = false;
+	// 1 saves the refusal in the browser, 0 removes it and -1 reads it.
+	static int32 StoreErrorsRefused(int32 Value);
+	void RefuseErrors(bool bRefused);
+	TOptional<bool> ErrorsRefused;
 	// This run's session_start.
 	FString LaunchRequestId;
 	FString LaunchEventId;

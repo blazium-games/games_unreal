@@ -131,6 +131,43 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
 	static FString DeleteMyData();
 
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Remote Config")
+	static FString FetchRemoteConfig();
+
+	UFUNCTION(BlueprintPure, Category = "Blazium|Remote Config")
+	static FString GetRemoteConfigString(const FString& Name, const FString& Fallback);
+
+	UFUNCTION(BlueprintPure, Category = "Blazium|Remote Config")
+	static double GetRemoteConfigNumber(const FString& Name, double Fallback);
+
+	UFUNCTION(BlueprintPure, Category = "Blazium|Remote Config")
+	static bool GetRemoteConfigBool(const FString& Name, bool bFallback);
+
+	UFUNCTION(BlueprintPure, Category = "Blazium|Remote Config")
+	static FString GetRemoteConfigJson(const FString& Name, const FString& Fallback);
+
+	// See FBlaziumMetrics. Off until the game calls this, and only with the player's yes to "performance".
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Metrics")
+	static FString EnableMetrics(const FString& GameUid, const FString& BuildId);
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Metrics")
+	static void DisableMetrics();
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Metrics")
+	static bool CountMetric(const FString& Name, double Value = 1, const FString& Unit = TEXT("count"), const FString& AttributesJson = TEXT(""));
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Metrics")
+	static bool GaugeMetric(const FString& Name, double Value, const FString& Unit = TEXT("count"), const FString& AttributesJson = TEXT(""));
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Metrics")
+	static bool DistributionMetric(const FString& Name, double Value, const FString& Unit, const FString& AttributesJson = TEXT(""));
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Metrics")
+	static bool SetMetricAttributes(const FString& AttributesJson);
+
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Metrics")
+	static void FlushMetrics();
+
 	UFUNCTION(BlueprintCallable, Category = "Blazium")
 	static FString Progress();
 

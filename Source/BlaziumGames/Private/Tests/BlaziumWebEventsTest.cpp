@@ -41,6 +41,7 @@ bool FBlaziumWebEventsTest::RunTest(const FString& Parameters)
 	ON_SCOPE_EXIT
 	{
 		FBlaziumWebBackend::TestHost = nullptr;
+		FBlaziumWebBackend::TestErrorsStore = nullptr;
 		Web.ForgetTokens();
 	};
 	const auto Parse = [](const FString& Json)
@@ -112,9 +113,13 @@ bool FBlaziumWebEventsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("another build id keeps the ids of the run"), Sent.Num() == 7 && Sent[6].Params == Sent[4].Params.Replace(TEXT("BUILD_UID"), TEXT("OTHER_UID")));
 
 	const int32 Before = Sent.Num();
+	int32 Saved = 0;
+	FBlaziumWebBackend::TestErrorsStore = [&Saved](int32 Value) { return Saved = Value < 0 ? Saved : Value; };
 	Web.SetConsent(TEXT("{\"errors\":false,\"usage\":true}"));
 	Web.TrackEvent(TEXT("level_start"), TEXT("{\"level\":\"w1\"}"));
 	TestTrue(TEXT("error events refused"), Web.TrackEvent(TEXT("error_event"), FString()).Contains(TEXT("consent_required")));
+	Web.ReloadChoice();
+	TestTrue(TEXT("error events stay refused after a reload"), Web.TrackEvent(TEXT("error_event"), FString()).Contains(TEXT("consent_required")));
 	Web.SetConsent(TEXT("false"));
 	Web.SetConsent(TEXT("true"));
 	TestTrue(TEXT("choices are checked"), Web.SetConsent(TEXT("{\"usage\":1}")).Contains(TEXT("BAD_REQUEST")) && Web.SetConsent(TEXT("yes")).Contains(TEXT("BAD_REQUEST")));

@@ -3,6 +3,10 @@
 #include "BlaziumApi.h"
 #include "BlaziumEventSender.h"
 #include "BlaziumGamesSettings.h"
+#include "BlaziumMetricSender.h"
+#include "BlaziumRemoteConfig.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/CoreDelegates.h"
 
@@ -20,12 +24,14 @@ void UBlaziumSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		FBlaziumApi::Get().ConfigureAnalytics(Settings->GameUid, Settings->BuildId, Settings->RequireConsent);
 	}
 	SessionTries = Settings->AutomaticSession ? 60 : 0;
+	ConfigUpdated = FBlaziumRemoteConfig::Updated.AddWeakLambda(this, [this]() { OnRemoteConfigUpdated.Broadcast(); });
 	LeftApp = FCoreDelegates::ApplicationWillEnterBackgroundDelegate.AddLambda([]()
 	{
 		if (FBlaziumEventSender::Current.IsValid())
 		{
 			FBlaziumEventSender::Current->Pause();
 		}
+		FBlaziumMetricSender::Get().Flush();
 	});
 	CameBack = FCoreDelegates::ApplicationHasEnteredForegroundDelegate.AddLambda([]()
 	{
@@ -52,6 +58,7 @@ void UBlaziumSubsystem::Deinitialize()
 {
 	FCoreDelegates::ApplicationWillEnterBackgroundDelegate.Remove(LeftApp);
 	FCoreDelegates::ApplicationHasEnteredForegroundDelegate.Remove(CameBack);
+	FBlaziumRemoteConfig::Updated.Remove(ConfigUpdated);
 	if (bSessionStarted)
 	{
 		bSessionStarted = false;
@@ -60,7 +67,10 @@ void UBlaziumSubsystem::Deinitialize()
 	if (GCallbackOwner == this)
 	{
 		// What waits is on disk and goes at the next start. In the editor the next run may use other ids.
+		FBlaziumMetricSender::Get().Save();
+		FBlaziumMetricSender::Get().Reset();
 		FBlaziumEventSender::Current.Reset();
+		FBlaziumRemoteConfig::Reset();
 		GCallbackOwner = nullptr;
 	}
 	Super::Deinitialize();
@@ -94,6 +104,17 @@ void UBlaziumSubsystem::Tick(float DeltaTime)
 	{
 		Sender->Tick();
 	}
+	FBlaziumRemoteConfig::Tick();
+	if (FBlaziumMetricSender::Get().IsEnabled())
+	{
+		const UWorld* World = GetGameInstance()->GetWorld();
+		if (World != nullptr && World->GetFName() != Map)
+		{
+			Map = World->GetFName();
+			FBlaziumMetricSender::Get().SetScene(UWorld::RemovePIEPrefix(World->GetMapName()));
+		}
+		FBlaziumMetricSender::Get().Tick();
+	}
 	if (Api.IsClientSession() || FBlaziumEventSender::Current.IsValid())
 	{
 		StartAnalyticsSession();
@@ -108,5 +129,5 @@ TStatId UBlaziumSubsystem::GetStatId() const
 bool UBlaziumSubsystem::IsTickable() const
 {
 	const FBlaziumApi& Api = FBlaziumApi::Get();
-	return Api.IsClientSession() || Api.IsServerSession() || FBlaziumEventSender::Current.IsValid();
+	return Api.IsClientSession() || Api.IsServerSession() || FBlaziumEventSender::Current.IsValid() || FBlaziumMetricSender::Get().IsEnabled();
 }

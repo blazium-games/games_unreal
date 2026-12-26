@@ -18,6 +18,7 @@
 #if BLAZIUM_WEB && defined(__EMSCRIPTEN__)
 extern "C" {
 int BlaziumWeb_HasHost();
+int BlaziumWeb_ErrorsRefused(int Value);
 char* BlaziumWeb_Origin();
 char* BlaziumWeb_HostName();
 void BlaziumWeb_Free(void* Ptr);
@@ -104,6 +105,9 @@ static const FBlaziumWebRouteRow GBlaziumWebRoutes[] = {
 	{ TEXT("FlushEvents"), EBlaziumWebRoute::Call, TEXT("analytics.flush") },
 	{ TEXT("ResetInstallId"), EBlaziumWebRoute::Call, TEXT("analytics.resetInstallId") },
 	{ TEXT("DeleteMyData"), EBlaziumWebRoute::Call, TEXT("analytics.deleteMyData") },
+	{ TEXT("FetchRemoteConfig"), EBlaziumWebRoute::Call, TEXT("config.configure") },
+	{ TEXT("RefreshRemoteConfig"), EBlaziumWebRoute::Call, TEXT("config.refresh") },
+	{ TEXT("RemoteConfig"), EBlaziumWebRoute::Call, TEXT("config.getAll") },
 	{ TEXT("Progress"), EBlaziumWebRoute::Call, TEXT("player.progress") },
 	{ TEXT("SetPresence"), EBlaziumWebRoute::Call, TEXT("social.setPresence") },
 	{ TEXT("PatchNotices"), EBlaziumWebRoute::Call, TEXT("patches.notices") },
@@ -255,6 +259,7 @@ FString FBlaziumWebBackend::EffectiveAppId() const
 
 #if WITH_DEV_AUTOMATION_TESTS
 TFunction<void(const FString&, const FString&, int32)> FBlaziumWebBackend::TestHost;
+TFunction<int32(int32)> FBlaziumWebBackend::TestErrorsStore;
 #endif
 
 bool FBlaziumWebBackend::HasHost() const
@@ -270,6 +275,27 @@ bool FBlaziumWebBackend::HasHost() const
 #else
 	return false;
 #endif
+}
+
+int32 FBlaziumWebBackend::StoreErrorsRefused(int32 Value)
+{
+#if WITH_DEV_AUTOMATION_TESTS
+	if (TestErrorsStore)
+	{
+		return TestErrorsStore(Value);
+	}
+#endif
+#if BLAZIUM_WEB && defined(__EMSCRIPTEN__)
+	return BlaziumWeb_ErrorsRefused(Value);
+#else
+	return Value == 1 ? 1 : 0;
+#endif
+}
+
+void FBlaziumWebBackend::RefuseErrors(bool bRefused)
+{
+	ErrorsRefused = bRefused;
+	StoreErrorsRefused(bRefused ? 1 : 0);
 }
 
 FString FBlaziumWebBackend::ReadOrigin() const
@@ -591,7 +617,11 @@ FString FBlaziumWebBackend::Send(const TCHAR* ApiName, const FString& ParamsJson
 
 FString FBlaziumWebBackend::TrackEvent(const FString& Name, const FString& FieldsJson)
 {
-	if (bErrorsRefused && Name == TEXT("error_event"))
+	if (!ErrorsRefused.IsSet())
+	{
+		ErrorsRefused = StoreErrorsRefused(-1) == 1;
+	}
+	if (ErrorsRefused.GetValue() && Name == TEXT("error_event"))
 	{
 		return TEXT("{\"ok\":true,\"queued\":false,\"reason\":\"consent_required\"}");
 	}
@@ -632,7 +662,7 @@ FString FBlaziumWebBackend::SetConsent(const FString& ChoicesJson)
 	bool bUsage = Trimmed == TEXT("true");
 	if (bUsage || Trimmed == TEXT("false"))
 	{
-		bErrorsRefused = !bUsage;
+		RefuseErrors(!bUsage);
 	}
 	else
 	{
@@ -650,7 +680,7 @@ FString FBlaziumWebBackend::SetConsent(const FString& ChoicesJson)
 		}
 		if (Choices->HasField(TEXT("errors")))
 		{
-			bErrorsRefused = !Choices->GetBoolField(TEXT("errors"));
+			RefuseErrors(!Choices->GetBoolField(TEXT("errors")));
 		}
 		if (!Choices->HasField(TEXT("usage")))
 		{
