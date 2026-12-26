@@ -81,6 +81,8 @@ SYMBOLS = [
     "BlaziumAPI_FlushEvents",
     "BlaziumAPI_ResetInstallId",
     "BlaziumAPI_DeleteMyData",
+    "BlaziumAPI_FetchRemoteConfig",
+    "BlaziumAPI_RemoteConfig",
 ]
 
 # The player library from the sdk-v2.4.3 release of games_sdk. Copy new files from a release after
@@ -292,6 +294,9 @@ expected = {
     "FlushEvents": ("Call", "analytics.flush"),
     "ResetInstallId": ("Call", "analytics.resetInstallId"),
     "DeleteMyData": ("Call", "analytics.deleteMyData"),
+    "FetchRemoteConfig": ("Call", "config.configure"),
+    "RefreshRemoteConfig": ("Call", "config.refresh"),
+    "RemoteConfig": ("Call", "config.getAll"),
     "Progress": ("Call", "player.progress"),
     "SetPresence": ("Call", "social.setPresence"),
     "PatchNotices": ("Call", "patches.notices"),

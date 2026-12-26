@@ -17,12 +17,15 @@ public:
 		int32 Status = 0;
 		FString Body;
 		FString RetryAfter;
+		FString Etag;
 	};
 	struct FRequest
 	{
 		FString Url;
 		TMap<FString, FString> Headers;
 		FString Body;
+		FString Verb = TEXT("POST");
+		float Timeout = 30.0f;
 	};
 	using FTransport = TFunction<void(const FRequest&, TFunction<void(const FReply&)>)>;
 
@@ -69,6 +72,12 @@ public:
 	FString ResetInstallId();
 	FString DeleteMyData();
 
+	// Remote config where the plugin has to ask itself. Same rules as the library: it works after a "no" too, but only
+	// a player who agreed gets a share key and can be in a test. The install id is never sent with it.
+	FString FetchConfig();
+	FString ConfigState() const;
+	static FString Sha256(const FString& Text);
+
 	// Call it each frame. It sends when enough waits or enough time has passed.
 	void Tick();
 	// The app goes to the background. The rest may never run again, so everything is on disk.
@@ -98,6 +107,12 @@ private:
 	void Drop(TFunctionRef<bool(const FEntry&)> Which, bool bSave = true);
 	void MakeRoom();
 	void EnsureInstallId();
+
+	void ConfigTick();
+	void OnConfig(int32 Player, const FReply& Reply);
+	void ForgetTests();
+	void LoadConfig();
+	void SaveConfig() const;
 
 	void Send();
 	void SendNext();
@@ -152,4 +167,14 @@ private:
 	int32 Failures = 0;
 	int32 BatchLimit = MaxBatch;
 	FString Halted;
+
+	TSharedRef<FJsonObject> ConfigValues;
+	TSharedRef<FJsonObject> ConfigTests; // test to version
+	FString ConfigVersion;
+	FString ConfigEtag;
+	int32 ConfigRevision = 0;
+	int32 ConfigPlayer = 0; // moves on with the install id, so a late answer is not used for another one
+	bool bConfigWanted = false;
+	bool bConfigSending = false;
+	double ConfigNext = 0;
 };

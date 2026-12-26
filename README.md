@@ -95,6 +95,22 @@ There is no Blazium library for these platforms. From 2.6.0 the plugin sends the
 
 This code was built and tested in the Unreal 5.9 editor for Win64 only. No Android, iOS or macOS build was made here, so try it on a device before you rely on it.
 
+#### Remote config and A/B tests
+
+Settings that you publish on the **Remote config** page of the game reach the players without a new build. In C++ use `FBlaziumRemoteConfig`, in Blueprints the nodes under **Blazium > Remote Config**:
+
+```cpp
+FBlaziumRemoteConfig::Updated.AddLambda([]() { /* the values changed */ });
+FBlaziumRemoteConfig::Fetch();                    // once, after InitClient or ConfigureAnalytics
+const double Gold = FBlaziumRemoteConfig::GetNumber(TEXT("start_gold"), 100);
+```
+
+- `GetString`, `GetNumber`, `GetBool` and `GetJson` return your fallback until there is an answer, or when the value has another type. No call waits for the network.
+- The values are asked for again every five minutes. The last answer is kept on the device for a start without network.
+- It works without analytics consent. A player who accepted `usage` can also be in an A/B test, and each event then names the test and the version by itself. After a refusal the player gets the normal values.
+- Windows and Linux need the library that came with this version of the plugin. With an older one `Fetch` returns `sdk_too_old` and each value is your fallback.
+- Two names that differ only in capital letters are one value in Unreal.
+
 #### Sessions
 
 Turn on **Automatic Session** in the same settings to start the session with the game and end it with the game. It is off, because your game may already call `StartSession` and `EndSession`. On Android, iOS and macOS the plugin also sends what waits when the player leaves the app, and starts a new session after 30 minutes away.

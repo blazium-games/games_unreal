@@ -1,6 +1,7 @@
 #include "BlaziumBlueprintLibrary.h"
 
 #include "BlaziumApi.h"
+#include "BlaziumRemoteConfig.h"
 
 EBlaziumInitResult UBlaziumBlueprintLibrary::Init(FString& OutError)
 {
@@ -406,4 +407,29 @@ FString UBlaziumBlueprintLibrary::ResetInstallId()
 FString UBlaziumBlueprintLibrary::DeleteMyData()
 {
 	return FBlaziumApi::Get().DeleteMyData();
+}
+
+FString UBlaziumBlueprintLibrary::FetchRemoteConfig()
+{
+	return FBlaziumRemoteConfig::Fetch();
+}
+
+FString UBlaziumBlueprintLibrary::GetRemoteConfigString(const FString& Name, const FString& Fallback)
+{
+	return FBlaziumRemoteConfig::GetString(Name, Fallback);
+}
+
+double UBlaziumBlueprintLibrary::GetRemoteConfigNumber(const FString& Name, double Fallback)
+{
+	return FBlaziumRemoteConfig::GetNumber(Name, Fallback);
+}
+
+bool UBlaziumBlueprintLibrary::GetRemoteConfigBool(const FString& Name, bool bFallback)
+{
+	return FBlaziumRemoteConfig::GetBool(Name, bFallback);
+}
+
+FString UBlaziumBlueprintLibrary::GetRemoteConfigJson(const FString& Name, const FString& Fallback)
+{
+	return FBlaziumRemoteConfig::GetJson(Name, Fallback);
 }

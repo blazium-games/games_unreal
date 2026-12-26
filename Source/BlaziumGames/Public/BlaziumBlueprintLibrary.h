@@ -131,6 +131,21 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
 	static FString DeleteMyData();
 
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Remote Config")
+	static FString FetchRemoteConfig();
+
+	UFUNCTION(BlueprintPure, Category = "Blazium|Remote Config")
+	static FString GetRemoteConfigString(const FString& Name, const FString& Fallback);
+
+	UFUNCTION(BlueprintPure, Category = "Blazium|Remote Config")
+	static double GetRemoteConfigNumber(const FString& Name, double Fallback);
+
+	UFUNCTION(BlueprintPure, Category = "Blazium|Remote Config")
+	static bool GetRemoteConfigBool(const FString& Name, bool bFallback);
+
+	UFUNCTION(BlueprintPure, Category = "Blazium|Remote Config")
+	static FString GetRemoteConfigJson(const FString& Name, const FString& Fallback);
+
 	UFUNCTION(BlueprintCallable, Category = "Blazium")
 	static FString Progress();
 

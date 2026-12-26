@@ -3,6 +3,7 @@
 #include "BlaziumApi.h"
 #include "BlaziumEventSender.h"
 #include "BlaziumGamesSettings.h"
+#include "BlaziumRemoteConfig.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/CoreDelegates.h"
 
@@ -20,6 +21,7 @@ void UBlaziumSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		FBlaziumApi::Get().ConfigureAnalytics(Settings->GameUid, Settings->BuildId, Settings->RequireConsent);
 	}
 	SessionTries = Settings->AutomaticSession ? 60 : 0;
+	ConfigUpdated = FBlaziumRemoteConfig::Updated.AddWeakLambda(this, [this]() { OnRemoteConfigUpdated.Broadcast(); });
 	LeftApp = FCoreDelegates::ApplicationWillEnterBackgroundDelegate.AddLambda([]()
 	{
 		if (FBlaziumEventSender::Current.IsValid())
@@ -52,6 +54,7 @@ void UBlaziumSubsystem::Deinitialize()
 {
 	FCoreDelegates::ApplicationWillEnterBackgroundDelegate.Remove(LeftApp);
 	FCoreDelegates::ApplicationHasEnteredForegroundDelegate.Remove(CameBack);
+	FBlaziumRemoteConfig::Updated.Remove(ConfigUpdated);
 	if (bSessionStarted)
 	{
 		bSessionStarted = false;
@@ -61,6 +64,7 @@ void UBlaziumSubsystem::Deinitialize()
 	{
 		// What waits is on disk and goes at the next start. In the editor the next run may use other ids.
 		FBlaziumEventSender::Current.Reset();
+		FBlaziumRemoteConfig::Reset();
 		GCallbackOwner = nullptr;
 	}
 	Super::Deinitialize();
@@ -94,6 +98,7 @@ void UBlaziumSubsystem::Tick(float DeltaTime)
 	{
 		Sender->Tick();
 	}
+	FBlaziumRemoteConfig::Tick();
 	if (Api.IsClientSession() || FBlaziumEventSender::Current.IsValid())
 	{
 		StartAnalyticsSession();
