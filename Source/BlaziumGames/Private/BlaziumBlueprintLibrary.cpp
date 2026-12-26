@@ -1,6 +1,8 @@
 #include "BlaziumBlueprintLibrary.h"
 
 #include "BlaziumApi.h"
+#include "BlaziumMetrics.h"
+#include "BlaziumRemoteConfig.h"
 
 EBlaziumInitResult UBlaziumBlueprintLibrary::Init(FString& OutError)
 {
@@ -406,4 +408,64 @@ FString UBlaziumBlueprintLibrary::ResetInstallId()
 FString UBlaziumBlueprintLibrary::DeleteMyData()
 {
 	return FBlaziumApi::Get().DeleteMyData();
+}
+
+FString UBlaziumBlueprintLibrary::FetchRemoteConfig()
+{
+	return FBlaziumRemoteConfig::Fetch();
+}
+
+FString UBlaziumBlueprintLibrary::GetRemoteConfigString(const FString& Name, const FString& Fallback)
+{
+	return FBlaziumRemoteConfig::GetString(Name, Fallback);
+}
+
+double UBlaziumBlueprintLibrary::GetRemoteConfigNumber(const FString& Name, double Fallback)
+{
+	return FBlaziumRemoteConfig::GetNumber(Name, Fallback);
+}
+
+bool UBlaziumBlueprintLibrary::GetRemoteConfigBool(const FString& Name, bool bFallback)
+{
+	return FBlaziumRemoteConfig::GetBool(Name, bFallback);
+}
+
+FString UBlaziumBlueprintLibrary::GetRemoteConfigJson(const FString& Name, const FString& Fallback)
+{
+	return FBlaziumRemoteConfig::GetJson(Name, Fallback);
+}
+
+FString UBlaziumBlueprintLibrary::EnableMetrics(const FString& GameUid, const FString& BuildId)
+{
+	return FBlaziumMetrics::Enable(GameUid, BuildId);
+}
+
+void UBlaziumBlueprintLibrary::DisableMetrics()
+{
+	FBlaziumMetrics::Disable();
+}
+
+bool UBlaziumBlueprintLibrary::CountMetric(const FString& Name, double Value, const FString& Unit, const FString& AttributesJson)
+{
+	return FBlaziumMetrics::Count(Name, Value, Unit, AttributesJson);
+}
+
+bool UBlaziumBlueprintLibrary::GaugeMetric(const FString& Name, double Value, const FString& Unit, const FString& AttributesJson)
+{
+	return FBlaziumMetrics::Gauge(Name, Value, Unit, AttributesJson);
+}
+
+bool UBlaziumBlueprintLibrary::DistributionMetric(const FString& Name, double Value, const FString& Unit, const FString& AttributesJson)
+{
+	return FBlaziumMetrics::Distribution(Name, Value, Unit, AttributesJson);
+}
+
+bool UBlaziumBlueprintLibrary::SetMetricAttributes(const FString& AttributesJson)
+{
+	return FBlaziumMetrics::SetAttributes(AttributesJson);
+}
+
+void UBlaziumBlueprintLibrary::FlushMetrics()
+{
+	FBlaziumMetrics::Flush();
 }

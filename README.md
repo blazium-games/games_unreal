@@ -4,7 +4,7 @@ Unreal plugin `BlaziumGames` for [Blazium Games](https://blazium.games), a game 
 
 Download a release zip and copy the `BlaziumGames` folder to `Plugins/BlaziumGames`, then enable Blazium Games. Windows and Linux are the supported targets.
 
-The plugin ships `blazium_api64.dll` and `blazium_api64.lib` in `Binaries/Win64`, and `libblazium_api.so` in `Binaries/Linux`, from the [sdk-v2.4.3](https://github.com/blazium-games/games_sdk/releases/tag/sdk-v2.4.3) release. The libraries have their own terms, the [SDK agreement](https://github.com/blazium-games/games_sdk/blob/main/SDK_AGREEMENT.txt). On Linux the library supports x86-64 systems with glibc 2.28 and the libstdc++ of GCC 8, or newer. Debian 10, Ubuntu 20.04 and RHEL 8 are the oldest that have both. The plugin loads the library from beside the game executable and talks to the Blazium launcher on the player's machine. The native client part of this plugin does not call `api.blazium.online`; the player session described under [Player sign-in without the launcher](#player-sign-in-without-the-launcher-220) does, over HTTPS, and needs no library. macOS has no player build of the library.
+The plugin ships `blazium_api64.dll` and `blazium_api64.lib` in `Binaries/Win64`, and `libblazium_api.so` in `Binaries/Linux`, from the [sdk-v2.4.8](https://github.com/blazium-games/games_sdk/releases/tag/sdk-v2.4.8) release. The libraries have their own terms, the [SDK agreement](https://github.com/blazium-games/games_sdk/blob/main/SDK_AGREEMENT.txt). On Linux the library supports x86-64 systems with glibc 2.28 and the libstdc++ of GCC 8, or newer. Debian 10, Ubuntu 20.04 and RHEL 8 are the oldest that have both. The plugin loads the library from beside the game executable and talks to the Blazium launcher on the player's machine. The native client part of this plugin does not call `api.blazium.online`; the player session described under [Player sign-in without the launcher](#player-sign-in-without-the-launcher-220) does, over HTTPS, and needs no library. macOS has no player build of the library.
 
 Put `game.blaze` beside the game executable. This plugin does not read or write that file.
 
@@ -14,7 +14,7 @@ Put `game.blaze` beside the game executable. This plugin does not read or write 
 }
 ```
 
-`game_uid` is the project id on blazium.games. Add `"mode": "standalone"` to sign players in through the library with no launcher, and `"persist": true` to keep that sign-in between runs. The library of SDK 2.4.0 also reads `"require_consent"`. No other keys are allowed.
+`game_uid` is the project id on blazium.games. Add `"mode": "standalone"` to sign players in through the library with no launcher, and `"persist": true` to keep that sign-in between runs. The library also reads `"require_consent"` and `"build_id"`, the id of this build for a start without the launcher. No other keys are allowed.
 
 `UBlaziumSubsystem` ticks `RunCallbacks` while a client or dedicated-server session is open. Do not also call it every frame yourself. Blueprint nodes are in the Blazium category. Do not call client init and dedicated-server init in the same process.
 
@@ -95,13 +95,52 @@ There is no Blazium library for these platforms. From 2.6.0 the plugin sends the
 
 This code was built and tested in the Unreal 5.9 editor for Win64 only. No Android, iOS or macOS build was made here, so try it on a device before you rely on it.
 
+#### Remote config and A/B tests
+
+Settings that you publish on the **Remote config** page of the game reach the players without a new build. In C++ use `FBlaziumRemoteConfig`, in Blueprints the nodes under **Blazium > Remote Config**:
+
+```cpp
+FBlaziumRemoteConfig::Updated.AddLambda([]() { /* the values changed */ });
+FBlaziumRemoteConfig::Fetch();                    // once, after InitClient or ConfigureAnalytics
+const double Gold = FBlaziumRemoteConfig::GetNumber(TEXT("start_gold"), 100);
+```
+
+- `GetString`, `GetNumber`, `GetBool` and `GetJson` return your fallback until there is an answer, or when the value has another type. No call waits for the network.
+- The values are asked for again every five minutes. The last answer is kept on the device for a start without network.
+- It works without analytics consent. A player who accepted `usage` can also be in an A/B test, and each event then names the test and the version by itself. After a refusal the player gets the normal values.
+- Windows and Linux need the library that came with this version of the plugin. With an older one `Fetch` returns `sdk_too_old` and each value is your fallback.
+- On Windows and Linux the launcher tells the library which build runs. If your game also starts without the launcher, put `"build_id"` into `game.blaze` or call `RecordStandardEvents` with the build id first. Without a build id `Fetch` returns `missing_build`.
+- Two names that differ only in capital letters are one value in Unreal.
+
+#### Custom metrics
+
+`FBlaziumMetrics` measures numbers of your own, such as shots fired or a loading time, and compares them between builds on the **Metrics** page. In Blueprints use the nodes under **Blazium > Metrics**. It is off until you turn it on:
+
+```cpp
+FBlaziumMetrics::Enable(TEXT("<game_uid>"), TEXT("<build_id>"));
+FBlaziumApi::Get().SetConsent(TEXT("{\"crashes\":false,\"errors\":false,\"performance\":true,\"usage\":true}"));   // after you asked the player
+FBlaziumMetrics::SetAttributes(TEXT("{\"difficulty\":\"hard\"}"));
+
+FBlaziumMetrics::Count(TEXT("shots_fired"), 1, TEXT("count"), TEXT("{\"weapon\":\"bow\"}"));
+FBlaziumMetrics::Gauge(TEXT("enemies_alive"), 12);
+FBlaziumMetrics::Distribution(TEXT("level_load_time"), 840, TEXT("ms"));
+```
+
+- `Count` adds up, `Gauge` is a level that goes up and down, and `Distribution` gives you percentiles. A metric keeps the kind and the unit it was first sent with.
+- Attributes are text, numbers, `true` or `false`, up to 8 for each metric. Use a few fixed values, and never a name, an email or an account ID.
+- Values are added up on the device and sent every 5 minutes, and when the player leaves the app. What could not be sent waits in the game's `Saved` folder for up to 7 days. `FBlaziumMetrics::Flush()` sends at once.
+- Nothing is kept or sent before the player accepts `performance`. A refusal deletes what waits. On Windows and Linux call `SetConsent` at each start, because the plugin cannot read the choice that the library saved.
+- A call returns `false` when the value is not counted. The Output Log says why, once for each reason (category `LogBlaziumMetrics`).
+- To count devices, the random id of the installation goes along on Android, iOS and macOS when the player accepts `usage`. On Windows and Linux the number of devices stays 0, so the comparison of two builds answers `not_enough_data` when only those systems send.
+- It works in the editor, where values are marked as editor runs. It does not work in a browser game.
+
 #### Sessions
 
 Turn on **Automatic Session** in the same settings to start the session with the game and end it with the game. It is off, because your game may already call `StartSession` and `EndSession`. On Android, iOS and macOS the plugin also sends what waits when the player leaves the app, and starts a new session after 30 minutes away.
 
 #### Browser
 
-In a browser build the page has one choice, `usage`, and one player group. Call `SetConsent` at each start there, because a refusal of error events is kept only for the run.
+In a browser build the page has one choice, `usage`, and one player group. A refusal of error events is kept in the browser. Call `SetConsent` at each start anyway: a browser can block storage, and then the refusal counts only until the page is reloaded.
 
 ### Test mode
 

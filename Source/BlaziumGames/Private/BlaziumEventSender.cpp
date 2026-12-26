@@ -8,6 +8,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformTime.h"
+#include "GenericPlatform/GenericPlatformHttp.h"
 #include "HttpModule.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
@@ -39,6 +40,9 @@ const TCHAR* const NoConsent = TEXT("{\"ok\":true,\"queued\":false,\"reason\":\"
 constexpr int32 SendAtEvents = 50;
 constexpr double SendEverySeconds = 30;
 constexpr int64 NewSessionAfterSeconds = 1800;
+constexpr double ConfigEverySeconds = 300;
+constexpr int32 MaxConfigCharacters = 512 * 1024;
+constexpr int32 MaxTests = 5;
 
 FString Fail(const TCHAR* Code, const FString& Message)
 {
@@ -215,13 +219,16 @@ void Http(const FBlaziumEventSender::FRequest& In, TFunction<void(const FBlazium
 {
 	const TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Request = FHttpModule::Get().CreateRequest();
 	Request->SetURL(In.Url);
-	Request->SetVerb(TEXT("POST"));
+	Request->SetVerb(In.Verb);
 	for (const TPair<FString, FString>& Header : In.Headers)
 	{
 		Request->SetHeader(Header.Key, Header.Value);
 	}
-	Request->SetContentAsString(In.Body);
-	Request->SetTimeout(30.0f);
+	if (!In.Body.IsEmpty())
+	{
+		Request->SetContentAsString(In.Body);
+	}
+	Request->SetTimeout(In.Timeout);
 	Request->OnProcessRequestComplete().BindLambda([Done = MoveTemp(Done)](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
 	{
 		FBlaziumEventSender::FReply Reply;
@@ -230,6 +237,7 @@ void Http(const FBlaziumEventSender::FRequest& In, TFunction<void(const FBlazium
 			Reply.Status = Response->GetResponseCode();
 			Reply.Body = Response->GetContentAsString();
 			Reply.RetryAfter = Response->GetHeader(TEXT("Retry-After"));
+			Reply.Etag = Response->GetHeader(TEXT("ETag"));
 		}
 		Done(Reply);
 	});
@@ -320,6 +328,8 @@ FBlaziumEventSender::FBlaziumEventSender(FOptions&& InOptions)
 	: Options(MoveTemp(InOptions))
 	, Globals(MakeShared<FJsonObject>())
 	, Groups(MakeShared<FJsonObject>())
+	, ConfigValues(MakeShared<FJsonObject>())
+	, ConfigTests(MakeShared<FJsonObject>())
 {
 	FString Safe;
 	for (const TCHAR C : Options.Game)
@@ -328,6 +338,7 @@ FBlaziumEventSender::FBlaziumEventSender(FOptions&& InOptions)
 	}
 	Dir = FPaths::Combine(Options.Folder, TEXT("blazium-events"), Safe.IsEmpty() ? FString(TEXT("game")) : Safe);
 	Load();
+	LoadConfig();
 	LastSend = Running();
 }
 
@@ -470,6 +481,7 @@ void FBlaziumEventSender::Resume()
 
 void FBlaziumEventSender::Tick()
 {
+	ConfigTick();
 	const double Time = Running();
 	if (bSessionActive && PausedAt == 0 && Time - LastSaved >= 60)
 	{
@@ -648,6 +660,7 @@ FString FBlaziumEventSender::DeleteMyData()
 
 void FBlaziumEventSender::Forget()
 {
+	ForgetTests();
 	Queue.Empty();
 	QueueBytes = 0;
 	InstallId.Empty();
@@ -703,6 +716,14 @@ FString FBlaziumEventSender::Add(const FString& Name, const TSharedRef<FJsonObje
 		Event->SetStringField(TEXT("install_id"), InstallId);
 	}
 	Event->SetStringField(TEXT("build_id"), Options.Build.Left(64));
+	if (!ConfigVersion.IsEmpty())
+	{
+		Event->SetStringField(TEXT("config_version"), ConfigVersion);
+	}
+	if (ConfigTests->Values.Num() > 0 && UsageAllowed())
+	{
+		Event->SetObjectField(TEXT("experiments"), ConfigTests);
+	}
 	for (const TPair<FString, FString>& Field : Options.Device)
 	{
 		Event->SetStringField(Field.Key, Field.Value);
@@ -804,8 +825,227 @@ void FBlaziumEventSender::EnsureInstallId()
 	if (InstallId.IsEmpty())
 	{
 		InstallId = BlaziumEvents::NewId();
+		++ConfigPlayer;
+		ConfigNext = 0; // now the player can be in a test
 		SaveState();
 	}
+}
+
+FString FBlaziumEventSender::FetchConfig()
+{
+	bConfigWanted = true;
+	ConfigNext = 0;
+	ConfigTick();
+	return FString::Printf(TEXT("{\"ok\":true,\"fetching\":%s}"), bConfigSending ? TEXT("true") : TEXT("false"));
+}
+
+FString FBlaziumEventSender::ConfigState() const
+{
+	const TSharedRef<FJsonObject> State = MakeShared<FJsonObject>();
+	State->SetBoolField(TEXT("ok"), true);
+	State->SetNumberField(TEXT("revision"), ConfigRevision);
+	State->SetStringField(TEXT("version"), ConfigVersion);
+	State->SetObjectField(TEXT("experiments"), ConfigTests);
+	State->SetObjectField(TEXT("values"), ConfigValues);
+	return BlaziumEvents::ToJson(State);
+}
+
+void FBlaziumEventSender::ConfigTick()
+{
+	if (!bConfigWanted || bConfigSending || Running() < ConfigNext)
+	{
+		return;
+	}
+	bConfigSending = true;
+	ConfigNext = Running() + BlaziumEvents::ConfigEverySeconds;
+	FRequest Ask;
+	Ask.Verb = TEXT("GET");
+	Ask.Timeout = 5.0f;
+	Ask.Url = Options.ApiBase + TEXT("/public/config?app_id=") + FGenericPlatformHttp::UrlEncode(Options.Game) + TEXT("&build_id=") + FGenericPlatformHttp::UrlEncode(Options.Build);
+	for (const TPair<FString, FString>& Field : Options.Device)
+	{
+		if (Field.Key == TEXT("platform") || Field.Key == TEXT("channel") || Field.Key == TEXT("language"))
+		{
+			Ask.Url += TEXT("&") + Field.Key + TEXT("=") + FGenericPlatformHttp::UrlEncode(Field.Value);
+		}
+	}
+	if (UsageAllowed())
+	{
+		Ask.Url += SessionCount <= 1 ? TEXT("&new_player=true") : TEXT("&new_player=false");
+		if (!InstallId.IsEmpty())
+		{
+			Ask.Url += TEXT("&rollout_key=") + Sha256(TEXT("rc:v1:") + Options.Game + TEXT(":") + InstallId);
+		}
+	}
+	Ask.Headers.Add(TEXT("Accept"), TEXT("application/json"));
+	Ask.Headers.Add(TEXT("X-App-Id"), Options.Game);
+	Ask.Headers.Add(TEXT("X-Build-Id"), Options.Build);
+	if (!ConfigEtag.IsEmpty())
+	{
+		Ask.Headers.Add(TEXT("If-None-Match"), ConfigEtag);
+	}
+	const TWeakPtr<FBlaziumEventSender> Weak = AsShared();
+	Options.Transport(Ask, [Weak, Player = ConfigPlayer](const FReply& Reply)
+	{
+		if (const TSharedPtr<FBlaziumEventSender> Self = Weak.Pin())
+		{
+			Self->OnConfig(Player, Reply);
+		}
+	});
+}
+
+void FBlaziumEventSender::OnConfig(int32 Player, const FReply& Reply)
+{
+	bConfigSending = false;
+	if (Player != ConfigPlayer)
+	{
+		ConfigNext = 0; // ask again for the player as it is now
+		return;
+	}
+	TSharedPtr<FJsonObject> Answer = Reply.Status == 200 && Reply.Body.Len() <= BlaziumEvents::MaxConfigCharacters ? BlaziumEvents::Parse(Reply.Body) : nullptr;
+	const TSharedPtr<FJsonObject>* Inside = nullptr;
+	if (Answer.IsValid() && !Answer->HasField(TEXT("values")) && Answer->TryGetObjectField(TEXT("data"), Inside))
+	{
+		Answer = TSharedPtr<FJsonObject>(*Inside);
+	}
+	const TSharedPtr<FJsonObject>* Fresh = nullptr;
+	if (!Answer.IsValid() || !Answer->TryGetObjectField(TEXT("values"), Fresh))
+	{
+		return; // unchanged, no network, or the sign-in page of a hotel network
+	}
+	const FString Before = ConfigVersion + BlaziumEvents::ToJson(ConfigTests) + BlaziumEvents::ToJson(ConfigValues);
+	ConfigValues = Fresh->ToSharedRef();
+	ConfigVersion = BlaziumEvents::Text(Answer, TEXT("version"));
+	ConfigEtag = Reply.Etag;
+	// A new object, because events that wait to be written may still hold the old one.
+	ConfigTests = MakeShared<FJsonObject>();
+	const TArray<TSharedPtr<FJsonValue>>* Rows = nullptr;
+	if (UsageAllowed() && !InstallId.IsEmpty() && Answer->TryGetArrayField(TEXT("experiments"), Rows))
+	{
+		for (const TSharedPtr<FJsonValue>& Row : *Rows)
+		{
+			const TSharedPtr<FJsonObject>* Test = nullptr;
+			if (!Row.IsValid() || !Row->TryGetObject(Test) || ConfigTests->Values.Num() >= BlaziumEvents::MaxTests)
+			{
+				continue;
+			}
+			const FString Id = BlaziumEvents::Text(*Test, TEXT("experiment_id"));
+			const FString Variant = BlaziumEvents::Text(*Test, TEXT("experiment_variant"));
+			if (!Id.IsEmpty() && Id.Len() <= 64 && !Variant.IsEmpty() && Variant.Len() <= 64)
+			{
+				ConfigTests->SetStringField(Id, Variant);
+			}
+		}
+	}
+	if (ConfigRevision == 0 || Before != ConfigVersion + BlaziumEvents::ToJson(ConfigTests) + BlaziumEvents::ToJson(ConfigValues))
+	{
+		++ConfigRevision;
+	}
+	SaveConfig();
+}
+
+// The version of a test belongs to the install id that got it.
+void FBlaziumEventSender::ForgetTests()
+{
+	++ConfigPlayer;
+	ConfigNext = 0;
+	if (ConfigTests->Values.Num() > 0)
+	{
+		ConfigTests = MakeShared<FJsonObject>();
+		ConfigEtag.Empty();
+		++ConfigRevision;
+		SaveConfig();
+	}
+}
+
+void FBlaziumEventSender::LoadConfig()
+{
+	const TSharedPtr<FJsonObject> Saved = BlaziumEvents::Parse(Read(TEXT("remote_config.json")));
+	const TSharedPtr<FJsonObject>* Object = nullptr;
+	if (!Saved.IsValid() || !Saved->TryGetObjectField(TEXT("values"), Object))
+	{
+		return;
+	}
+	ConfigValues = Object->ToSharedRef();
+	ConfigVersion = BlaziumEvents::Text(Saved, TEXT("version"));
+	ConfigEtag = BlaziumEvents::Text(Saved, TEXT("etag"));
+	ConfigRevision = 1;
+	if (UsageAllowed() && !InstallId.IsEmpty() && Saved->TryGetObjectField(TEXT("experiments"), Object))
+	{
+		ConfigTests = Object->ToSharedRef();
+	}
+}
+
+void FBlaziumEventSender::SaveConfig() const
+{
+	const TSharedRef<FJsonObject> Out = MakeShared<FJsonObject>();
+	Out->SetStringField(TEXT("version"), ConfigVersion);
+	Out->SetStringField(TEXT("etag"), ConfigEtag);
+	Out->SetObjectField(TEXT("experiments"), ConfigTests);
+	Out->SetObjectField(TEXT("values"), ConfigValues);
+	Write(TEXT("remote_config.json"), BlaziumEvents::ToJson(Out));
+}
+
+// The engine has SHA-256 only on some platforms.
+FString FBlaziumEventSender::Sha256(const FString& Text)
+{
+	static const uint32 K[64] = {
+		0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+		0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+		0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+		0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2 };
+	uint32 Hash[8] = { 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19 };
+	const auto Turn = [](uint32 Value, int32 Bits) { return (Value >> Bits) | (Value << (32 - Bits)); };
+	const FTCHARToUTF8 Utf8(*Text);
+	TArray<uint8> Data(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
+	const uint64 Bits = static_cast<uint64>(Data.Num()) * 8;
+	Data.Add(0x80);
+	while (Data.Num() % 64 != 56)
+	{
+		Data.Add(0);
+	}
+	for (int32 Shift = 56; Shift >= 0; Shift -= 8)
+	{
+		Data.Add(static_cast<uint8>(Bits >> Shift));
+	}
+	for (int32 Block = 0; Block < Data.Num(); Block += 64)
+	{
+		uint32 Words[64];
+		for (int32 I = 0; I < 16; ++I)
+		{
+			const uint8* At = &Data[Block + I * 4];
+			Words[I] = (static_cast<uint32>(At[0]) << 24) | (static_cast<uint32>(At[1]) << 16) | (static_cast<uint32>(At[2]) << 8) | At[3];
+		}
+		for (int32 I = 16; I < 64; ++I)
+		{
+			const uint32 A = Turn(Words[I - 15], 7) ^ Turn(Words[I - 15], 18) ^ (Words[I - 15] >> 3);
+			const uint32 B = Turn(Words[I - 2], 17) ^ Turn(Words[I - 2], 19) ^ (Words[I - 2] >> 10);
+			Words[I] = Words[I - 16] + A + Words[I - 7] + B;
+		}
+		uint32 S[8];
+		FMemory::Memcpy(S, Hash, sizeof(S));
+		for (int32 I = 0; I < 64; ++I)
+		{
+			const uint32 First = S[7] + (Turn(S[4], 6) ^ Turn(S[4], 11) ^ Turn(S[4], 25)) + ((S[4] & S[5]) ^ (~S[4] & S[6])) + K[I] + Words[I];
+			const uint32 Second = (Turn(S[0], 2) ^ Turn(S[0], 13) ^ Turn(S[0], 22)) + ((S[0] & S[1]) ^ (S[0] & S[2]) ^ (S[1] & S[2]));
+			for (int32 Row = 7; Row > 0; --Row)
+			{
+				S[Row] = S[Row - 1];
+			}
+			S[4] += First;
+			S[0] = First + Second;
+		}
+		for (int32 I = 0; I < 8; ++I)
+		{
+			Hash[I] += S[I];
+		}
+	}
+	FString Hex;
+	for (const uint32 Part : Hash)
+	{
+		Hex += FString::Printf(TEXT("%08x"), Part);
+	}
+	return Hex;
 }
 
 void FBlaziumEventSender::Send()

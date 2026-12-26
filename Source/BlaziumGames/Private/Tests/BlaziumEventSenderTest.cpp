@@ -1,6 +1,7 @@
 #include "BlaziumEventSender.h"
 
 #include "BlaziumApi.h"
+#include "BlaziumRemoteConfig.h"
 #include "BlaziumTestMode.h"
 #include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
@@ -127,6 +128,7 @@ struct FSenderTest
 	void FullFile();
 	void Deletion();
 	void Calls();
+	void RemoteConfig();
 
 	static constexpr const TCHAR* Device[6][2] = { { TEXT("app_version"), TEXT("1.2.0") }, { TEXT("platform"), TEXT("android") }, { TEXT("os"), TEXT("android") },
 		{ TEXT("arch"), TEXT("arm64") }, { TEXT("channel"), TEXT("stable") }, { TEXT("sdk_name"), TEXT("unreal-sdk") } };
@@ -398,6 +400,83 @@ void FSenderTest::Calls()
 	Check(Sent.Num() == 1 && Count(Sent[0]) == 9 && Has(Body, TEXT("\"level\":\"w\\n1\"")) && Has(Body, TEXT("\"amount\":12.5")) && Has(Body, TEXT("\"store\":\"steam\"")) && Has(Body, TEXT("\"screen\":\"shop\"")) && Has(Body, TEXT("\"session_end\"")), TEXT("each call reaches the sender: ") + Body);
 	Check(Has(Api.RecordStandardEvents(TEXT("build-1"), TEXT("")), TEXT("\"queued\":true")), TEXT("the standard events start a session"));
 }
+
+void FSenderTest::RemoteConfig()
+{
+	using FConfig = FBlaziumRemoteConfig;
+	const TCHAR* const Answer = TEXT("{\"success\":true,\"data\":{\"version\":\"3\",\"channel\":\"stable\",\"values\":{\"gold\":50,\"name\":\"a \\\"b\\\"\",\"hard\":true,\"waves\":[1,2]},")
+		TEXT("\"experiments\":[{\"experiment_id\":\"prices\",\"experiment_variant\":\"cheap\"},{\"experiment_id\":\"\"}]}}");
+	const auto Good = [this, Answer]()
+	{
+		FSender::FReply Reply;
+		Reply.Status = 200;
+		Reply.Body = Answer;
+		Reply.Etag = TEXT("\"v3\"");
+		Replies.Add(Reply);
+	};
+	const auto Saved = [this]()
+	{
+		FString Text;
+		FFileHelper::LoadFileToString(Text, *File(TEXT("remote_config.json")));
+		return Text;
+	};
+	Check(FSender::Sha256(TEXT("abc")) == TEXT("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"), TEXT("the hash is right"));
+	Check(FSender::Sha256(FString::ChrN(64, TEXT('a'))) == TEXT("ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb"), TEXT("also over two blocks"));
+
+	FConfig::Reset();
+	int32 Updates = 0;
+	const FDelegateHandle Handle = FConfig::Updated.AddLambda([&Updates]() { ++Updates; });
+	TSharedPtr<FSender> Sender = Fresh(false);
+	FSender::bWithoutLibrary = true;
+	FSender::Current = Sender;
+	Check(FConfig::GetNumber(TEXT("gold"), 7) == 7 && FConfig::GetString(TEXT("name"), TEXT("x")) == TEXT("x"), TEXT("the fallback counts before an answer"));
+
+	Good();
+	FConfig::Fetch();
+	Check(Sent.Num() == 1 && Sent[0].Verb == TEXT("GET") && Sent[0].Url.StartsWith(TEXT("https://api.test/public/config?app_id=game-1&build_id=build-1&platform=android")) && !Has(Sent[0].Url, TEXT("rollout_key")) && !Has(Sent[0].Url, TEXT("new_player")), TEXT("before the choice nothing about the player is sent"));
+	FConfig::Tick();
+	Check(Updates == 1 && FConfig::GetVersion() == TEXT("3") && FConfig::GetNumber(TEXT("gold")) == 50 && FConfig::GetString(TEXT("name")) == TEXT("a \"b\"") && FConfig::GetBool(TEXT("hard")) && FConfig::GetJson(TEXT("waves")) == TEXT("[1,2]"), TEXT("typed values"));
+	Check(FConfig::GetNumber(TEXT("name"), 4) == 4 && FConfig::GetString(TEXT("gold"), TEXT("x")) == TEXT("x") && !FConfig::GetBool(TEXT("gold")) && FConfig::GetJson(TEXT("gold")) == TEXT("{}"), TEXT("another type gives the fallback"));
+	Check(Has(Sender->ConfigState(), TEXT("\"experiments\":{}")) && Sender->GetInstallId().IsEmpty(), TEXT("no test before the choice"));
+
+	Sender->SetConsent(TEXT("{\"usage\":true}"));
+	Good();
+	Sender->Tick();
+	const FString Id = Sender->GetInstallId();
+	Check(Sent.Num() == 2 && Has(Sent[1].Url, *(TEXT("&rollout_key=") + FSender::Sha256(TEXT("rc:v1:game-1:") + Id))) && !Has(Sent[1].Url, *Id) && Sent[1].Headers.FindRef(TEXT("If-None-Match")) == TEXT("\"v3\""), TEXT("after a yes the player gets a share key"));
+	Sender->Record(TEXT("bought"), TEXT("{\"experiments\":\"own\"}"));
+	Reply(202);
+	Sender->Flush();
+	Check(Has(Sent.Last().Body, TEXT("\"experiments\":{\"prices\":\"cheap\"}")) && Has(Sent.Last().Body, TEXT("\"config_version\":\"3\"")) && !Has(Sent.Last().Body, TEXT("own")), TEXT("an event names the test: ") + Sent.Last().Body);
+
+	const int32 Before = Sent.Num();
+	Sender->Tick();
+	Check(Sent.Num() == Before, TEXT("not asked again at once"));
+	for (const int32 Status : { 304, 500, 0 })
+	{
+		Uptime += 300;
+		Reply(Status, TEXT(""));
+		Sender->Tick();
+	}
+	Check(Sent.Num() == Before + 3 && Has(Sender->ConfigState(), TEXT("cheap")) && Has(Sender->ConfigState(), TEXT("\"gold\":50")), TEXT("the values stay"));
+
+	Sender = Start();
+	FSender::Current = Sender;
+	FConfig::Reset();
+	Check(FConfig::GetNumber(TEXT("gold")) == 50 && Has(Sender->ConfigState(), TEXT("cheap")) && !Has(Saved(), *Id), TEXT("the last answer is used at the next start"));
+	Sender->ResetInstallId();
+	Check(!Has(Sender->ConfigState(), TEXT("cheap")) && !Has(Saved(), TEXT("cheap")), TEXT("a new id ends the test"));
+	Good();
+	FConfig::Fetch();
+	Check(Has(Sender->ConfigState(), TEXT("cheap")), TEXT("the new id gets its own version"));
+	Sender->SetConsent(TEXT("false"));
+	Check(!Has(Sender->ConfigState(), TEXT("cheap")) && !Has(Saved(), TEXT("cheap")) && Has(Saved(), TEXT("\"gold\":50")), TEXT("a refusal ends the test and keeps the values"));
+	Reply(200, TEXT("<html>hotel</html>"));
+	FConfig::Fetch();
+	Check(!Has(Sent.Last().Url, TEXT("rollout_key")) && Has(Sender->ConfigState(), TEXT("\"gold\":50")), TEXT("nothing about the player after a refusal"));
+	FConfig::Updated.Remove(Handle);
+	FConfig::Reset();
+}
 }
 
 bool FBlaziumEventSenderTest::RunTest(const FString& Parameters)
@@ -417,6 +496,7 @@ bool FBlaziumEventSenderTest::RunTest(const FString& Parameters)
 		Run.FullFile();
 		Run.Deletion();
 		Run.Calls();
+		Run.RemoteConfig();
 	}
 	if (bHadTestMode)
 	{
