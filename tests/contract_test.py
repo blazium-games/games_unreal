@@ -377,4 +377,9 @@ if "BLAZIUM_WEB" not in player_cpp or 'TEXT("GetToken")' not in player_cpp or "I
 if "BLAZIUM_WEB" not in sapi_cpp or "CallMapped" not in sapi_cpp or 'TEXT("CallLogic")' not in sapi_cpp:
     print("CallLogic does not use the web host")
     sys.exit(1)
+# The owner allowed these words: the checkboxes name the version of the operating system, because it is sent.
+form = Path("Source/BlaziumGames/Private/BlaziumBugForm.cpp").read_text(encoding="utf-8")
+if form.count("engine, operating system and its version, window size, language, last log lines") != 2:
+    print("the bug report form does not name the operating system and its version")
+    sys.exit(1)
 print("unreal contract ok")
