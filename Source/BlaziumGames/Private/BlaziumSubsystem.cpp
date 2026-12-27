@@ -1,6 +1,7 @@
 #include "BlaziumSubsystem.h"
 
 #include "BlaziumApi.h"
+#include "BlaziumBugForm.h"
 #include "BlaziumEventSender.h"
 #include "BlaziumGamesSettings.h"
 #include "BlaziumMetricSender.h"
@@ -56,6 +57,11 @@ void UBlaziumSubsystem::StartAnalyticsSession()
 
 void UBlaziumSubsystem::Deinitialize()
 {
+	if (BugForm != nullptr)
+	{
+		BugForm->Close();
+		BugForm = nullptr;
+	}
 	FCoreDelegates::ApplicationWillEnterBackgroundDelegate.Remove(LeftApp);
 	FCoreDelegates::ApplicationHasEnteredForegroundDelegate.Remove(CameBack);
 	FBlaziumRemoteConfig::Updated.Remove(ConfigUpdated);

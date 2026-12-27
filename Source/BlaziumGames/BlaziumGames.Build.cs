@@ -13,8 +13,9 @@ public class BlaziumGames : ModuleRules
 			"Engine",
 			"HTTP",
 			"Json",
+			"SlateCore",
 		});
-		PrivateDependencyModuleNames.AddRange(new string[] { "EngineSettings", "Projects" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "EngineSettings", "ImageCore", "InputCore", "Projects", "Slate" });
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
 			RuntimeDependencies.Add("$(PluginDir)/Binaries/Win64/blazium_api64.dll");

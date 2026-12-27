@@ -4,7 +4,7 @@ Unreal plugin `BlaziumGames` for [Blazium Games](https://blazium.games), a game 
 
 Download a release zip and copy the `BlaziumGames` folder to `Plugins/BlaziumGames`, then enable Blazium Games. Windows and Linux are the supported targets.
 
-The plugin ships `blazium_api64.dll` and `blazium_api64.lib` in `Binaries/Win64`, and `libblazium_api.so` in `Binaries/Linux`, from the [sdk-v2.4.8](https://github.com/blazium-games/games_sdk/releases/tag/sdk-v2.4.8) release. The libraries have their own terms, the [SDK agreement](https://github.com/blazium-games/games_sdk/blob/main/SDK_AGREEMENT.txt). On Linux the library supports x86-64 systems with glibc 2.28 and the libstdc++ of GCC 8, or newer. Debian 10, Ubuntu 20.04 and RHEL 8 are the oldest that have both. The plugin loads the library from beside the game executable and talks to the Blazium launcher on the player's machine. The native client part of this plugin does not call `api.blazium.online`; the player session described under [Player sign-in without the launcher](#player-sign-in-without-the-launcher-220) does, over HTTPS, and needs no library. macOS has no player build of the library.
+The plugin ships `blazium_api64.dll` and `blazium_api64.lib` in `Binaries/Win64`, and `libblazium_api.so` in `Binaries/Linux`, from the [sdk-v2.4.9](https://github.com/blazium-games/games_sdk/releases/tag/sdk-v2.4.9) release. The libraries have their own terms, the [SDK agreement](https://github.com/blazium-games/games_sdk/blob/main/SDK_AGREEMENT.txt). On Linux the library supports x86-64 systems with glibc 2.28 and the libstdc++ of GCC 8, or newer. Debian 10, Ubuntu 20.04 and RHEL 8 are the oldest that have both. The plugin loads the library from beside the game executable and talks to the Blazium launcher on the player's machine. The native client part of this plugin does not call `api.blazium.online`; the player session described under [Player sign-in without the launcher](#player-sign-in-without-the-launcher-220) does, over HTTPS, and needs no library. macOS has no player build of the library.
 
 Put `game.blaze` beside the game executable. This plugin does not read or write that file.
 
@@ -59,6 +59,26 @@ const FString Lobby = FBlaziumApi::Get().CreateLobby(TEXT("public"));
 const FString Ticket = FBlaziumApi::Get().SignInWithSteamTicket(HexTicket);
 const FString Bug = FBlaziumApi::Get().ReportBug(TEXT("player fell through the floor"), TEXT("1.0.0"), TEXT("Windows"), TEXT("x64"), FString(), TEXT("build-1"), FString());
 ```
+
+## Bug report form (2.8.0)
+
+`Open Bug Form` shows a ready form where the player writes what happened. In C++:
+
+```cpp
+#include "BlaziumBugForm.h"
+
+FBlaziumBugFormOptions Options;
+Options.ExtraDetails = TEXT("checkpoint: bridge"); // optional, sent only with the technical details
+UBlaziumBugForm::OpenBugForm(this, Options);
+```
+
+- Call `Init` first. The form works on Windows and Linux. On other systems and in the browser it says that this version of the game cannot send reports.
+- It takes a picture of the game before it opens, and shows it. **The picture and the technical details are off until the player ticks them, and nothing is sent before the player presses Send.**
+- The technical details are the level, the time, the engine, the system, the window size, the language, your `ExtraDetails` and the last 64 KiB of the game's log. The path of the home folder is shortened to `~`. Do not log passwords or personal data.
+- Without a connection the report stays on the device and is sent later: at the next start, after a sign-in or after another report. Up to five reports wait for up to seven days, and only for the player who wrote them. That works in a game that signs players in without the launcher. `SaveBugReport`, `SavedBugReports` and `ClearSavedBugReports` do the same for a form of your own.
+- Mouse, keyboard and gamepad work. Escape or the right gamepad button first leaves the text, then closes the form. The game pauses while the form is open. Set `bPauseGame` to false for an online game.
+- Change the colors, the font and every text in `FBlaziumBugFormOptions`. The default texts are in the namespace `BlaziumBugForm`, so the localization tools find them. Use a font with the letters of your languages.
+- `OnAnswered` tells the game what happened to a report, and `OnClosed` when the form closes.
 
 ## Events
 
