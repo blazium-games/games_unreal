@@ -4,6 +4,7 @@
 #include "BlaziumEventSender.h"
 #include "BlaziumMetrics.h"
 #include "BlaziumRemoteConfig.h"
+#include "BlaziumWebBackend.h"
 
 EBlaziumInitResult UBlaziumBlueprintLibrary::Init(FString& OutError)
 {
