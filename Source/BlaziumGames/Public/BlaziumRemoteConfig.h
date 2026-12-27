@@ -29,6 +29,7 @@ public:
 
 	static void Tick();
 	static void Reset();
+	static void LookAgain();
 
 private:
 	static TSharedPtr<FJsonValue> Find(const FString& Name);

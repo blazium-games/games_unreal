@@ -156,6 +156,16 @@ bool FBlaziumRemoteConfig::Take(const FString& Json)
 	return true;
 }
 
+// Takes what is known now, at once. The next tick tells the game.
+void FBlaziumRemoteConfig::LookAgain()
+{
+	NextLook = 0;
+	if (Revision > 0)
+	{
+		Look();
+	}
+}
+
 void FBlaziumRemoteConfig::Reset()
 {
 	Values.Reset();

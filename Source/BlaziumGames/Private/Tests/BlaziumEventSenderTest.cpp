@@ -71,6 +71,19 @@ struct FSenderTest
 			}
 		};
 		Options.Warn = [this](const FString& Line) { Warnings.Add(Line); };
+		Options.Player = [this]() { return SignedIn; };
+		Options.Token = [this](TFunction<void(const FString&)> Done)
+		{
+			++TokensAsked;
+			if (bHoldToken)
+			{
+				Held = Done;
+			}
+			else
+			{
+				Done(Token);
+			}
+		};
 		return MakeShared<FSender>(MoveTemp(Options));
 	}
 
@@ -119,6 +132,13 @@ struct FSenderTest
 
 	void Check(bool bOk, const FString& What) { Test.TestTrue(What, bOk); }
 
+	// The sign-in of the player.
+	FString SignedIn;
+	FString Token;
+	int32 TokensAsked = 0;
+	bool bHoldToken = false;
+	TFunction<void(const FString&)> Held;
+
 	void Consent();
 	void Event();
 	void Refused();
@@ -129,6 +149,7 @@ struct FSenderTest
 	void Deletion();
 	void Calls();
 	void RemoteConfig();
+	void RemoteConfigOfAGroup();
 
 	static constexpr const TCHAR* Device[6][2] = { { TEXT("app_version"), TEXT("1.2.0") }, { TEXT("platform"), TEXT("android") }, { TEXT("os"), TEXT("android") },
 		{ TEXT("arch"), TEXT("arm64") }, { TEXT("channel"), TEXT("stable") }, { TEXT("sdk_name"), TEXT("unreal-sdk") } };
@@ -477,6 +498,109 @@ void FSenderTest::RemoteConfig()
 	FConfig::Updated.Remove(Handle);
 	FConfig::Reset();
 }
+
+// The settings of a player's group.
+void FSenderTest::RemoteConfigOfAGroup()
+{
+	using FConfig = FBlaziumRemoteConfig;
+	const TCHAR* const Normal = TEXT("{\"data\":{\"version\":\"3\",\"player_groups\":true,\"values\":{\"gold\":50}}}");
+	const TCHAR* const Special = TEXT("{\"data\":{\"version\":\"3\",\"player_groups\":true,\"values\":{\"gold\":70},\"experiments\":[{\"experiment_id\":\"vip\",\"experiment_variant\":\"b\"}]}}");
+	const auto Saved = [this]()
+	{
+		FString Text;
+		FFileHelper::LoadFileToString(Text, *File(TEXT("remote_config.json")));
+		return Text;
+	};
+	const auto Auth = [this]() { return Sent.Num() > 0 ? Sent.Last().Headers.FindRef(TEXT("Authorization")) : FString(); };
+
+	FConfig::Reset();
+	SignedIn.Empty();
+	Token = TEXT("one");
+	TokensAsked = 0;
+	TSharedPtr<FSender> Sender = Fresh();
+	FSender::bWithoutLibrary = true;
+	FSender::Current = Sender;
+
+	Reply(200, Normal);
+	FConfig::Fetch();
+	Check(FConfig::GetNumber(TEXT("gold")) == 50 && TokensAsked == 0 && Auth().IsEmpty(), TEXT("a guest gets the normal value"));
+
+	SignedIn = TEXT("u-1");
+	Reply(200, Special);
+	Sender->Tick();
+	Uptime += 1;
+	FConfig::Tick();
+	Check(FConfig::GetNumber(TEXT("gold")) == 70 && TokensAsked == 1 && Auth() == TEXT("Bearer one") && Has(Sender->ConfigState(), TEXT("vip")), TEXT("a member gets the value of the group"));
+	Check(Has(Saved(), TEXT("\"gold\":50")) && !Has(Saved(), TEXT("70")) && !Has(Saved(), TEXT("vip")) && !Has(Saved(), TEXT("one")) && !Has(Saved(), TEXT("u-1")), TEXT("nothing of the group is saved: ") + Saved());
+	for (const int32 Status : { 304, 0 })
+	{
+		Uptime += 300;
+		Reply(Status, TEXT(""));
+		Sender->Tick();
+		Check(Has(Sender->ConfigState(), TEXT("\"gold\":70")), TEXT("the value stays without a new answer"));
+	}
+
+	SignedIn.Empty();
+	Sender->SyncPlayer();
+	Check(FConfig::GetNumber(TEXT("gold")) == 50 && !Has(Sender->ConfigState(), TEXT("vip")), TEXT("signing out ends it at once"));
+	Reply(200, Normal);
+	Sender->Tick();
+	Check(Auth().IsEmpty() && TokensAsked == 3, TEXT("nobody is signed in"));
+
+	// Somebody else signs in while the token is on its way, and that token never comes back or comes late.
+	SignedIn = TEXT("u-1");
+	bHoldToken = true;
+	const int32 Before = Sent.Num();
+	Sender->Tick();
+	SignedIn = TEXT("u-2");
+	bHoldToken = false;
+	Token = TEXT("two");
+	Reply(200, Special);
+	Sender->Tick();
+	Check(Sent.Num() == Before + 1 && Auth() == TEXT("Bearer two"), TEXT("the new player is asked for"));
+	Held(TEXT("late"));
+	Check(Sent.Num() == Before + 1 && Has(Sender->ConfigState(), TEXT("\"gold\":70")), TEXT("a late token is not used"));
+
+	Sender->SetConsent(TEXT("false"));
+	Check(FConfig::GetNumber(TEXT("gold")) == 50 && !Has(Saved(), TEXT("vip")), TEXT("a refusal ends it at once"));
+	TokensAsked = 0;
+	Reply(200, Normal);
+	FConfig::Fetch();
+	Check(TokensAsked == 0 && Auth().IsEmpty() && !Has(Sent.Last().Url, TEXT("rollout_key")), TEXT("no token after a refusal"));
+
+	// The next start: the note is saved, so the first question carries the token.
+	Sender->SetConsent(TEXT("{\"usage\":true}"));
+	Sender = Start();
+	FSender::Current = Sender;
+	FConfig::Reset();
+	Reply(200, Special);
+	FConfig::Fetch();
+	Check(Sent.Num() == 1 && Auth() == TEXT("Bearer two") && FConfig::GetNumber(TEXT("gold")) == 70, TEXT("one question at the next start"));
+
+	// Without a token, and when the second answer is missing: the normal value.
+	for (const TCHAR* const Given : { TEXT(""), TEXT("three") })
+	{
+		Token = Given;
+		Sender = Fresh();
+		FSender::Current = Sender;
+		FConfig::Reset();
+		Reply(200, Normal);
+		Reply(Token.IsEmpty() ? 200 : 0, Token.IsEmpty() ? Normal : TEXT(""));
+		FConfig::Fetch();
+		Check(Sent.Num() == 2 && FConfig::GetNumber(TEXT("gold")) == 50, TEXT("the normal value counts"));
+	}
+
+	// A game without values for groups.
+	TokensAsked = 0;
+	Sender = Fresh();
+	FSender::Current = Sender;
+	FConfig::Reset();
+	Reply(200, TEXT("{\"data\":{\"version\":\"3\",\"values\":{\"gold\":50}}}"));
+	FConfig::Fetch();
+	Check(TokensAsked == 0 && Sent.Num() == 1 && FConfig::GetNumber(TEXT("gold")) == 50, TEXT("no token without such values"));
+	SignedIn.Empty();
+	FConfig::Reset();
+}
 }
 
 bool FBlaziumEventSenderTest::RunTest(const FString& Parameters)
@@ -497,6 +621,7 @@ bool FBlaziumEventSenderTest::RunTest(const FString& Parameters)
 		Run.Deletion();
 		Run.Calls();
 		Run.RemoteConfig();
+		Run.RemoteConfigOfAGroup();
 	}
 	if (bHadTestMode)
 	{

@@ -40,6 +40,9 @@ public:
 		bool bRequireConsent = true;
 		bool bDebugBuild = false;
 		FTransport Transport;
+		// Who is signed in to this game, or empty, and a short-lived "events" token of that player, or empty.
+		TFunction<FString()> Player;
+		TFunction<void(TFunction<void(const FString& Token)>)> Token;
 		TFunction<void(const FString&)> Warn;
 	};
 
@@ -77,6 +80,8 @@ public:
 	FString FetchConfig();
 	FString ConfigState() const;
 	static FString Sha256(const FString& Text);
+	// Somebody may have signed in or out. The values of the group of the player before end at once.
+	void SyncPlayer();
 
 	// Call it each frame. It sends when enough waits or enough time has passed.
 	void Tick();
@@ -110,10 +115,16 @@ private:
 	void EnsureInstallId();
 
 	void ConfigTick();
-	void OnConfig(int32 Player, const FReply& Reply);
+	void AskConfig(const FString& Token, bool bAsked);
+	void AskWithToken();
+	void OnConfig(int32 Player, bool bAsked, bool bPersonal, const FReply& Reply);
+	void NewConfigPlayer();
+	bool MayAskForGroup() const { return !ConfigUser.IsEmpty() && UsageAllowed() && !InstallId.IsEmpty() && Options.Token; }
+	void ForgetGroup();
 	void ForgetTests();
 	void LoadConfig();
 	void SaveConfig() const;
+	void WriteConfig(const FString& Version, const FString& Etag, const TSharedRef<FJsonObject>& Tests, const TSharedRef<FJsonObject>& Values) const;
 
 	void Send();
 	void SendNext();
@@ -174,7 +185,11 @@ private:
 	FString ConfigVersion;
 	FString ConfigEtag;
 	int32 ConfigRevision = 0;
-	int32 ConfigPlayer = 0; // moves on with the install id, so a late answer is not used for another one
+	int32 ConfigPlayer = 0; // moves on with the install id and the player, so a late answer is not used for another one
+	FString ConfigUser; // who is signed in
+	bool bConfigGroups = false;   // the last answer said that the game has values for groups
+	bool bConfigPersonal = false; // these values were chosen for ConfigUser and are never saved
+	bool bConfigToken = false;    // the token is on its way
 	bool bConfigWanted = false;
 	bool bConfigSending = false;
 	double ConfigNext = 0;

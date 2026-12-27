@@ -1,6 +1,7 @@
 #include "BlaziumPlayerSession.h"
 
 #include "BlaziumApi.h"
+#include "BlaziumEventSender.h"
 #include "BlaziumTestMode.h"
 #include "BlaziumWebBackend.h"
 #include "HttpModule.h"
@@ -625,6 +626,10 @@ void UBlaziumPlayerSession::Configure(const FString& InGameUid)
 
 void UBlaziumPlayerSession::Notify()
 {
+	if (FBlaziumEventSender::Current.IsValid())
+	{
+		FBlaziumEventSender::Current->SyncPlayer();
+	}
 	OnChanged.Broadcast();
 }
 

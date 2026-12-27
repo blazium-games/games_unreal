@@ -1,5 +1,7 @@
 #include "BlaziumEventSender.h"
 
+#include "BlaziumPlayerSession.h"
+#include "BlaziumRemoteConfig.h"
 #include "BlaziumTestMode.h"
 #include "BlaziumWebBackend.h"
 #include "Dom/JsonObject.h"
@@ -318,6 +320,24 @@ FString FBlaziumEventSender::Configure(const FString& InGame, const FString& InB
 		Options.bRequireConsent = bRequireConsent;
 		Options.bDebugBuild = !UE_BUILD_SHIPPING;
 		Options.Transport = &BlaziumEvents::Http;
+		Options.Player = [Game, Api = Options.ApiBase]()
+		{
+			const UBlaziumPlayerSession* Session = UBlaziumPlayerSession::Active();
+			FString Base = Session != nullptr ? Session->ApiBase : FString();
+			Base.RemoveFromEnd(TEXT("/"));
+			// The token goes only to the address that gave it out.
+			return Session != nullptr && Session->IsSignedIn() && Session->GetGameUid().Equals(Game) && Base.Equals(Api) ? Session->GetUserUid() : FString();
+		};
+		Options.Token = [](TFunction<void(const FString&)> Done)
+		{
+			UBlaziumPlayerSession* Session = UBlaziumPlayerSession::Active();
+			if (Session == nullptr)
+			{
+				Done(FString());
+				return;
+			}
+			Session->GetToken(TEXT("events"), [Done](bool bOk, const FString& Token, const FString&) { Done(bOk ? Token : FString()); });
+		};
 		Options.Warn = [](const FString& Line) { UE_LOG(LogBlaziumEvents, Warning, TEXT("%s"), *Line); };
 		Current = MakeShared<FBlaziumEventSender>(MoveTemp(Options));
 	}
@@ -825,8 +845,7 @@ void FBlaziumEventSender::EnsureInstallId()
 	if (InstallId.IsEmpty())
 	{
 		InstallId = BlaziumEvents::NewId();
-		++ConfigPlayer;
-		ConfigNext = 0; // now the player can be in a test
+		NewConfigPlayer(); // now the player can be in a test
 		SaveState();
 	}
 }
@@ -850,14 +869,96 @@ FString FBlaziumEventSender::ConfigState() const
 	return BlaziumEvents::ToJson(State);
 }
 
+// A developer can give a group of players other values. The service says that a game has them. Only then, and only
+// for a signed-in player who agreed to usage events, this asks with a short-lived "events" token.
 void FBlaziumEventSender::ConfigTick()
 {
+	SyncPlayer();
 	if (!bConfigWanted || bConfigSending || Running() < ConfigNext)
 	{
 		return;
 	}
 	bConfigSending = true;
 	ConfigNext = Running() + BlaziumEvents::ConfigEverySeconds;
+	if (bConfigGroups && MayAskForGroup())
+	{
+		AskWithToken();
+	}
+	else
+	{
+		AskConfig(FString(), false);
+	}
+}
+
+void FBlaziumEventSender::AskWithToken()
+{
+	bConfigToken = true;
+	const TWeakPtr<FBlaziumEventSender> Weak = AsShared();
+	Options.Token([Weak, Player = ConfigPlayer](const FString& Token)
+	{
+		const TSharedPtr<FBlaziumEventSender> Self = Weak.Pin();
+		if (Self.IsValid() && Player == Self->ConfigPlayer && Self->bConfigToken)
+		{
+			Self->bConfigToken = false;
+			Self->AskConfig(Token, true); // without a token the normal values count
+		}
+	});
+}
+
+void FBlaziumEventSender::NewConfigPlayer()
+{
+	++ConfigPlayer;
+	ConfigNext = 0;
+	if (bConfigToken)
+	{
+		// The token was for the player before. Its answer is not used, and may never come.
+		bConfigToken = false;
+		bConfigSending = false;
+	}
+}
+
+void FBlaziumEventSender::SyncPlayer()
+{
+	const FString User = Options.Player ? Options.Player() : FString();
+	if (User.Equals(ConfigUser))
+	{
+		return;
+	}
+	ConfigUser = User;
+	const double Next = ConfigNext;
+	NewConfigPlayer();
+	if (!bConfigGroups && !bConfigPersonal)
+	{
+		ConfigNext = Next; // the same values for everybody
+	}
+	ForgetGroup();
+}
+
+// Puts the saved normal values back in place of those of a group.
+void FBlaziumEventSender::ForgetGroup()
+{
+	if (!bConfigPersonal)
+	{
+		return;
+	}
+	const int32 Revision = ConfigRevision;
+	const bool bGroups = bConfigGroups;
+	bConfigPersonal = false;
+	ConfigValues = MakeShared<FJsonObject>();
+	ConfigTests = MakeShared<FJsonObject>();
+	ConfigVersion.Empty();
+	ConfigEtag.Empty();
+	LoadConfig();
+	bConfigGroups = bGroups;
+	ConfigRevision = Revision + 1;
+	if (Current.Get() == this)
+	{
+		FBlaziumRemoteConfig::LookAgain();
+	}
+}
+
+void FBlaziumEventSender::AskConfig(const FString& Token, bool bAsked)
+{
 	FRequest Ask;
 	Ask.Verb = TEXT("GET");
 	Ask.Timeout = 5.0f;
@@ -884,17 +985,21 @@ void FBlaziumEventSender::ConfigTick()
 	{
 		Ask.Headers.Add(TEXT("If-None-Match"), ConfigEtag);
 	}
+	if (!Token.IsEmpty())
+	{
+		Ask.Headers.Add(TEXT("Authorization"), TEXT("Bearer ") + Token);
+	}
 	const TWeakPtr<FBlaziumEventSender> Weak = AsShared();
-	Options.Transport(Ask, [Weak, Player = ConfigPlayer](const FReply& Reply)
+	Options.Transport(Ask, [Weak, bAsked, bPersonal = !Token.IsEmpty(), Player = ConfigPlayer](const FReply& Reply)
 	{
 		if (const TSharedPtr<FBlaziumEventSender> Self = Weak.Pin())
 		{
-			Self->OnConfig(Player, Reply);
+			Self->OnConfig(Player, bAsked, bPersonal, Reply);
 		}
 	});
 }
 
-void FBlaziumEventSender::OnConfig(int32 Player, const FReply& Reply)
+void FBlaziumEventSender::OnConfig(int32 Player, bool bAsked, bool bPersonal, const FReply& Reply)
 {
 	bConfigSending = false;
 	if (Player != ConfigPlayer)
@@ -911,21 +1016,23 @@ void FBlaziumEventSender::OnConfig(int32 Player, const FReply& Reply)
 	const TSharedPtr<FJsonObject>* Fresh = nullptr;
 	if (!Answer.IsValid() || !Answer->TryGetObjectField(TEXT("values"), Fresh))
 	{
+		if (bAsked && ConfigRevision == 0)
+		{
+			LoadConfig(); // the first answer brought the normal values
+		}
 		return; // unchanged, no network, or the sign-in page of a hotel network
 	}
-	const FString Before = ConfigVersion + BlaziumEvents::ToJson(ConfigTests) + BlaziumEvents::ToJson(ConfigValues);
-	ConfigValues = Fresh->ToSharedRef();
-	ConfigVersion = BlaziumEvents::Text(Answer, TEXT("version"));
-	ConfigEtag = Reply.Etag;
+	bConfigGroups = false;
+	Answer->TryGetBoolField(TEXT("player_groups"), bConfigGroups);
 	// A new object, because events that wait to be written may still hold the old one.
-	ConfigTests = MakeShared<FJsonObject>();
+	const TSharedRef<FJsonObject> Tests = MakeShared<FJsonObject>();
 	const TArray<TSharedPtr<FJsonValue>>* Rows = nullptr;
 	if (UsageAllowed() && !InstallId.IsEmpty() && Answer->TryGetArrayField(TEXT("experiments"), Rows))
 	{
 		for (const TSharedPtr<FJsonValue>& Row : *Rows)
 		{
 			const TSharedPtr<FJsonObject>* Test = nullptr;
-			if (!Row.IsValid() || !Row->TryGetObject(Test) || ConfigTests->Values.Num() >= BlaziumEvents::MaxTests)
+			if (!Row.IsValid() || !Row->TryGetObject(Test) || Tests->Values.Num() >= BlaziumEvents::MaxTests)
 			{
 				continue;
 			}
@@ -933,10 +1040,24 @@ void FBlaziumEventSender::OnConfig(int32 Player, const FReply& Reply)
 			const FString Variant = BlaziumEvents::Text(*Test, TEXT("experiment_variant"));
 			if (!Id.IsEmpty() && Id.Len() <= 64 && !Variant.IsEmpty() && Variant.Len() <= 64)
 			{
-				ConfigTests->SetStringField(Id, Variant);
+				Tests->SetStringField(Id, Variant);
 			}
 		}
 	}
+	if (!bAsked && bConfigGroups && MayAskForGroup())
+	{
+		// The game does not see these values, but they are the ones for a start without network.
+		WriteConfig(BlaziumEvents::Text(Answer, TEXT("version")), Reply.Etag, Tests, Fresh->ToSharedRef());
+		bConfigSending = true;
+		AskWithToken();
+		return;
+	}
+	bConfigPersonal = bPersonal;
+	const FString Before = ConfigVersion + BlaziumEvents::ToJson(ConfigTests) + BlaziumEvents::ToJson(ConfigValues);
+	ConfigValues = Fresh->ToSharedRef();
+	ConfigVersion = BlaziumEvents::Text(Answer, TEXT("version"));
+	ConfigEtag = Reply.Etag;
+	ConfigTests = Tests;
 	if (ConfigRevision == 0 || Before != ConfigVersion + BlaziumEvents::ToJson(ConfigTests) + BlaziumEvents::ToJson(ConfigValues))
 	{
 		++ConfigRevision;
@@ -947,9 +1068,10 @@ void FBlaziumEventSender::OnConfig(int32 Player, const FReply& Reply)
 // The version of a test belongs to the install id that got it.
 void FBlaziumEventSender::ForgetTests()
 {
-	++ConfigPlayer;
-	ConfigNext = 0;
-	if (ConfigTests->Values.Num() > 0)
+	NewConfigPlayer();
+	const bool bPersonal = bConfigPersonal;
+	ForgetGroup();
+	if (ConfigTests->Values.Num() > 0 || (bPersonal && ConfigValues->Values.Num() > 0))
 	{
 		ConfigTests = MakeShared<FJsonObject>();
 		ConfigEtag.Empty();
@@ -970,6 +1092,8 @@ void FBlaziumEventSender::LoadConfig()
 	ConfigVersion = BlaziumEvents::Text(Saved, TEXT("version"));
 	ConfigEtag = BlaziumEvents::Text(Saved, TEXT("etag"));
 	ConfigRevision = 1;
+	bConfigGroups = false;
+	Saved->TryGetBoolField(TEXT("player_groups"), bConfigGroups);
 	if (UsageAllowed() && !InstallId.IsEmpty() && Saved->TryGetObjectField(TEXT("experiments"), Object))
 	{
 		ConfigTests = Object->ToSharedRef();
@@ -978,11 +1102,23 @@ void FBlaziumEventSender::LoadConfig()
 
 void FBlaziumEventSender::SaveConfig() const
 {
+	if (!bConfigPersonal) // somebody else may play at the next start, without network
+	{
+		WriteConfig(ConfigVersion, ConfigEtag, ConfigTests, ConfigValues);
+	}
+}
+
+void FBlaziumEventSender::WriteConfig(const FString& Version, const FString& Etag, const TSharedRef<FJsonObject>& Tests, const TSharedRef<FJsonObject>& Values) const
+{
 	const TSharedRef<FJsonObject> Out = MakeShared<FJsonObject>();
-	Out->SetStringField(TEXT("version"), ConfigVersion);
-	Out->SetStringField(TEXT("etag"), ConfigEtag);
-	Out->SetObjectField(TEXT("experiments"), ConfigTests);
-	Out->SetObjectField(TEXT("values"), ConfigValues);
+	Out->SetStringField(TEXT("version"), Version);
+	Out->SetStringField(TEXT("etag"), Etag);
+	Out->SetObjectField(TEXT("experiments"), Tests);
+	if (bConfigGroups)
+	{
+		Out->SetBoolField(TEXT("player_groups"), true);
+	}
+	Out->SetObjectField(TEXT("values"), Values);
 	Write(TEXT("remote_config.json"), BlaziumEvents::ToJson(Out));
 }
 
