@@ -302,6 +302,8 @@ expected = {
     "SetPlayerGroup": ("Call", "analytics.setPlayerGroup"),
     "StartSession": ("Call", "analytics.startSession"),
     "EndSession": ("Call", "analytics.endSession"),
+    "SetUsageFromWindowV2": ("Call", "analytics.setConsentFromWindow"),
+    "SetPlayScene": ("Call", "analytics.setScene"),
     "SetConsent": ("Call", "analytics.setConsent"),
     "FlushEvents": ("Call", "analytics.flush"),
     "ResetInstallId": ("Call", "analytics.resetInstallId"),
@@ -405,4 +407,13 @@ for node in ("GetPlaySessionConsentText", "SetPlaySessionConsent"):
 sender_header = Path("Source/BlaziumGames/Private/BlaziumEventSender.h").read_text(encoding="utf-8")
 if "PlaySessionText = 2;" not in sender_header:
     sys.exit("the approved play session text is version 2")
+if not re.search(r"UFUNCTION\(BlueprintCallable,[^\n]*\)\s*static void SetPlaySessionScene\(", bp):
+    sys.exit("missing Blueprint scene node")
+choice = bp_cpp.split("UBlaziumBlueprintLibrary::SetPlaySessionConsent(", 1)[1].split("\n}", 1)[0]
+web = choice.split("#if BLAZIUM_WEB", 1)[1].split("#else", 1)[0]
+if not ("DisplayedText.Equals(GetPlaySessionConsentText(), ESearchCase::CaseSensitive)" in choice.split("#if BLAZIUM_WEB")[0]
+        and "SetUsageFromWindowV2(bAllow, FString())" in web and "NOT_SUPPORTED" not in web):
+    sys.exit("browser consent must forward the exact versioned choice, including a refusal")
+if "FBlaziumApi::Get().SetPlaySessionScene(Scene);" not in bp_cpp or "FBlaziumWebSessions::SetPlayScene(Scene);" not in api:
+    sys.exit("the scene node must reach the browser adapter")
 print("unreal contract ok")

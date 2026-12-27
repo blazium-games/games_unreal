@@ -50,7 +50,7 @@ void UBlaziumSubsystem::StartAnalyticsSession()
 	if (SessionTries > 0 && Now >= NextSessionTry)
 	{
 		NextSessionTry = Now + 1;
-		bSessionStarted = FBlaziumApi::Get().StartSession().StartsWith(TEXT("{\"ok\":true"));
+		bSessionStarted = FBlaziumApi::Get().StartAutomaticSession();
 		SessionTries = bSessionStarted ? 0 : SessionTries - 1;
 	}
 }

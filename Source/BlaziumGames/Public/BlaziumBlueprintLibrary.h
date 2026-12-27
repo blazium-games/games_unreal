@@ -136,6 +136,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
 	static FString SetPlaySessionConsent(const FString& DisplayedText, bool bAllow);
 
+	// Use a level label without player input. This call never grants consent.
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
+	static void SetPlaySessionScene(const FString& Scene);
+
 	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
 	static FString FlushEvents();
 

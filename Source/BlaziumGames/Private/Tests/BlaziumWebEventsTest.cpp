@@ -1,4 +1,5 @@
 #include "BlaziumWebBackend.h"
+#include "BlaziumWebSessions.h"
 
 #include "Dom/JsonObject.h"
 #include "Misc/AutomationTest.h"
@@ -132,6 +133,24 @@ bool FBlaziumWebEventsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("typed event"), Sent[Before + 1].Method == TEXT("analytics.track") && Sent[Before + 1].Params == TEXT("{\"name\":\"level_start\",\"fields\":{\"level\":\"w1\"}}"));
 	TestEqual(TEXT("consent refused"), Sent[Before + 2].Params, FString(TEXT("{\"analytics\":false}")));
 	TestEqual(TEXT("global fields removed"), Sent[Before + 4].Params, FString(TEXT("{\"clear\":true}")));
+
+	const int32 Choice = Sent.Num();
+	FBlaziumWebSessions::SetUsageFromWindowV2(true, TEXT("Dock \"A\""));
+	FBlaziumWebSessions::SetPlayScene(TEXT("Floor\n2"));
+	FBlaziumWebSessions::SetUsageFromWindowV2(false, TEXT("ignored"));
+	if (!TestEqual(TEXT("separate window and scene calls"), Sent.Num(), Choice + 3))
+	{
+		return false;
+	}
+	const TSharedPtr<FJsonObject> Yes = Parse(Sent[Choice].Params);
+	const TSharedPtr<FJsonObject> No = Parse(Sent[Choice + 2].Params);
+	TestTrue(TEXT("only a window forwards usage"), Sent[Choice].Method == TEXT("analytics.setConsentFromWindow")
+		&& Yes->GetNumberField(TEXT("text_version")) == 2 && Yes->GetBoolField(TEXT("usage"))
+		&& Yes->GetStringField(TEXT("scene")) == TEXT("Dock \"A\""));
+	TestTrue(TEXT("scene changed"), Sent[Choice + 1].Method == TEXT("analytics.setScene")
+		&& Parse(Sent[Choice + 1].Params)->GetStringField(TEXT("scene")) == TEXT("Floor\n2"));
+	TestTrue(TEXT("refusal has no scene"), Sent[Choice + 2].Method == TEXT("analytics.setConsentFromWindow")
+		&& !No->GetBoolField(TEXT("usage")) && No->GetStringField(TEXT("scene")).IsEmpty());
 	return true;
 }
 

@@ -134,6 +134,7 @@ private:
 	friend class FBlaziumNativePlaySessionTest;
 	FString ChoosePlaySessions(bool bAllow);
 	void SetPlaySessionScene(const FString& Scene);
+	bool StartAutomaticSession();
 	bool HasPlaySessionApi();
 
 	FBlaziumApi() = default;

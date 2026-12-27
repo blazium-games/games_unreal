@@ -1,4 +1,5 @@
 #include "BlaziumWebBackend.h"
+#include "BlaziumWebSessions.h"
 
 #include "Async/Async.h"
 #include "Dom/JsonObject.h"
@@ -101,6 +102,8 @@ static const FBlaziumWebRouteRow GBlaziumWebRoutes[] = {
 	{ TEXT("SetPlayerGroup"), EBlaziumWebRoute::Call, TEXT("analytics.setPlayerGroup") },
 	{ TEXT("StartSession"), EBlaziumWebRoute::Call, TEXT("analytics.startSession") },
 	{ TEXT("EndSession"), EBlaziumWebRoute::Call, TEXT("analytics.endSession") },
+	{ TEXT("SetUsageFromWindowV2"), EBlaziumWebRoute::Call, TEXT("analytics.setConsentFromWindow") },
+	{ TEXT("SetPlayScene"), EBlaziumWebRoute::Call, TEXT("analytics.setScene") },
 	{ TEXT("SetConsent"), EBlaziumWebRoute::Call, TEXT("analytics.setConsent") },
 	{ TEXT("FlushEvents"), EBlaziumWebRoute::Call, TEXT("analytics.flush") },
 	{ TEXT("ResetInstallId"), EBlaziumWebRoute::Call, TEXT("analytics.resetInstallId") },
@@ -654,6 +657,22 @@ FString FBlaziumWebBackend::SetGlobalFields(const FString& FieldsJson)
 		Params->SetObjectField(TEXT("fields"), Fields);
 	}
 	return Send(TEXT("SetGlobalFields"), CondensedJson(Params));
+}
+
+FString FBlaziumWebSessions::SetUsageFromWindowV2(bool bUsage, const FString& Scene)
+{
+	const TSharedRef<FJsonObject> Params = MakeShared<FJsonObject>();
+	Params->SetNumberField(TEXT("text_version"), 2);
+	Params->SetBoolField(TEXT("usage"), bUsage);
+	Params->SetStringField(TEXT("scene"), bUsage ? Scene : FString());
+	return FBlaziumWebBackend::Get().Send(TEXT("SetUsageFromWindowV2"), CondensedJson(Params));
+}
+
+FString FBlaziumWebSessions::SetPlayScene(const FString& Scene)
+{
+	const TSharedRef<FJsonObject> Params = MakeShared<FJsonObject>();
+	Params->SetStringField(TEXT("scene"), Scene);
+	return FBlaziumWebBackend::Get().Send(TEXT("SetPlayScene"), CondensedJson(Params));
 }
 
 FString FBlaziumWebBackend::SetConsent(const FString& ChoicesJson)

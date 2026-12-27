@@ -5,6 +5,7 @@
 #include "BlaziumMetrics.h"
 #include "BlaziumRemoteConfig.h"
 #include "BlaziumWebBackend.h"
+#include "BlaziumWebSessions.h"
 
 EBlaziumInitResult UBlaziumBlueprintLibrary::Init(FString& OutError)
 {
@@ -423,16 +424,21 @@ FString UBlaziumBlueprintLibrary::SetPlaySessionConsent(const FString& Displayed
 	{
 		return BlaziumEvents::Bad(TEXT("Show the current play session consent text first."));
 	}
+#if BLAZIUM_WEB
+	return FBlaziumWebSessions::SetUsageFromWindowV2(bAllow, FString());
+#else
 	const TSharedPtr<FBlaziumEventSender> Sender = FBlaziumEventSender::Current;
 	if (FBlaziumEventSender::bWithoutLibrary)
 	{
 		return Sender.IsValid() ? Sender->SetPlaySessionConsent(bAllow) : FBlaziumEventSender::NotConfigured();
 	}
-#if BLAZIUM_WEB
-	return BlaziumEvents::Fail(TEXT("NOT_SUPPORTED"), TEXT("Use the browser player consent prompt."));
-#else
 	return FBlaziumApi::Get().ChoosePlaySessions(bAllow);
 #endif
+}
+
+void UBlaziumBlueprintLibrary::SetPlaySessionScene(const FString& Scene)
+{
+	FBlaziumApi::Get().SetPlaySessionScene(Scene);
 }
 
 FString UBlaziumBlueprintLibrary::FlushEvents()

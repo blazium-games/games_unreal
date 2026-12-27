@@ -6,6 +6,7 @@
 #include "BlaziumScreenshot.h"
 #include "BlaziumTestMode.h"
 #include "BlaziumWebBackend.h"
+#include "BlaziumWebSessions.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Paths.h"
 #if WITH_DEV_AUTOMATION_TESTS
@@ -117,6 +118,7 @@ struct FBlaziumApi::FNative
 	ConsentTextFn BlaziumAPI_SetConsentForText = nullptr;
 	CStrArgFn BlaziumAPI_SetScene = nullptr;
 	bool bWarnedAboutSessions = false;
+	bool bAutomaticSessionRequested = false;
 	CStrFn BlaziumAPI_FlushEvents = nullptr;
 	CStrFn BlaziumAPI_ResetInstallId = nullptr;
 	CStrFn BlaziumAPI_DeleteMyData = nullptr;
@@ -375,6 +377,7 @@ void FBlaziumApi::ShutdownClient()
 	{
 		return;
 	}
+	Native->bAutomaticSessionRequested = false;
 	Native->BlaziumAPI_Shutdown();
 	Mode = EMode::None;
 }
@@ -1540,6 +1543,19 @@ FString FBlaziumApi::SetPlayerGroup(const FString& Group, const FString& Value)
 #endif
 }
 
+bool FBlaziumApi::StartAutomaticSession()
+{
+	const bool bAccepted = StartSession().StartsWith(TEXT("{\"ok\":true"));
+#if !BLAZIUM_WEB
+	if (Native != nullptr && Mode == EMode::Client && !FBlaziumEventSender::bWithoutLibrary)
+	{
+		// The SDK accepts a request before consent without starting a session.
+		Native->bAutomaticSessionRequested = bAccepted && !bTestSession;
+	}
+#endif
+	return bAccepted;
+}
+
 FString FBlaziumApi::StartSession()
 {
 #if BLAZIUM_WEB
@@ -1564,6 +1580,7 @@ FString FBlaziumApi::EndSession()
 	if (bTestSession) { return TEXT("{\"ok\":true,\"data\":{\"test\":true}}"); }
 	if (FBlaziumEventSender::bWithoutLibrary) { return FBlaziumEventSender::Current.IsValid() ? FBlaziumEventSender::Current->EndSession() : FBlaziumEventSender::NotConfigured(); }
 	if (Mode != EMode::Client || Native == nullptr) { return NoStandalone(false); }
+	Native->bAutomaticSessionRequested = false;
 	if (Native->BlaziumAPI_EndSession == nullptr) { return NoStandalone(true); }
 	return CopyUtf8(Native->BlaziumAPI_EndSession());
 #endif
@@ -1618,16 +1635,34 @@ FString FBlaziumApi::ChoosePlaySessions(bool bAllow)
 		// A refusal must still turn off usage on a library without versioned consent.
 		return bAllow ? BlaziumEvents::Fail(TEXT("sdk_too_old"), TEXT("Play sessions require Games SDK 2.4.11.")) : SetConsent(TEXT("{\"usage\":false}"));
 	}
-	return CopyUtf8(Native->BlaziumAPI_SetConsentForText(bAllow ? "{\"usage\":true}" : "{\"usage\":false}", FBlaziumEventSender::PlaySessionText));
+	const FString Result = CopyUtf8(Native->BlaziumAPI_SetConsentForText(bAllow ? "{\"usage\":true}" : "{\"usage\":false}", FBlaziumEventSender::PlaySessionText));
+	if (bAllow && Native->bAutomaticSessionRequested && Result.StartsWith(TEXT("{\"ok\":true")) && Native->BlaziumAPI_StartSession)
+	{
+		// The SDK returns already_active if it renewed a running session itself.
+		Native->BlaziumAPI_StartSession();
+	}
+	return Result;
 }
 
 void FBlaziumApi::SetPlaySessionScene(const FString& Scene)
 {
+#if BLAZIUM_WEB
+	FBlaziumWebSessions::SetPlayScene(Scene);
+#else
+	if (FBlaziumEventSender::bWithoutLibrary)
+	{
+		if (FBlaziumEventSender::Current.IsValid())
+		{
+			FBlaziumEventSender::Current->SetScene(Scene);
+		}
+		return;
+	}
 	if (HasPlaySessionApi())
 	{
 		const FUtf8Arg Name(Scene);
 		Native->BlaziumAPI_SetScene(Name.Get());
 	}
+#endif
 }
 
 FString FBlaziumApi::FlushEvents()
@@ -1764,6 +1799,29 @@ bool FBlaziumNativePlaySessionTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Usage refused with text 2"), Api.ChoosePlaySessions(false), FString(TEXT("declined")));
 	Api.SetPlaySessionScene(TEXT("Canyon"));
 	TestEqual(TEXT("Level reaches the library"), LastScene, FString(TEXT("Canyon")));
+	TGuardValue<bool> UseNative(FBlaziumEventSender::bWithoutLibrary, false);
+	static int32 StartCalls;
+	StartCalls = 0;
+	Library.BlaziumAPI_StartSession = []() -> const char* {
+		++StartCalls;
+		return "{\"ok\":true}";
+	};
+	Library.BlaziumAPI_SetConsentForText = [](const char*, int32) -> const char* { return "{\"ok\":true}"; };
+	Api.ChoosePlaySessions(true);
+	TestEqual(TEXT("Manual mode waits for Start Session"), StartCalls, 0);
+	Library.bAutomaticSessionRequested = true;
+	Library.BlaziumAPI_SetConsentForText = [](const char*, int32) -> const char* { return "{\"ok\":false}"; };
+	Api.ChoosePlaySessions(true);
+	TestEqual(TEXT("A failed consent call cannot start a session"), StartCalls, 0);
+	Library.BlaziumAPI_SetConsentForText = [](const char*, int32) -> const char* { return "{\"ok\":true}"; };
+	Api.ChoosePlaySessions(false);
+	TestEqual(TEXT("Declining never starts a session"), StartCalls, 0);
+	Api.ChoosePlaySessions(true);
+	TestEqual(TEXT("An answer after the first tick starts the automatic session"), StartCalls, 1);
+	Library.BlaziumAPI_EndSession = []() -> const char* { return "{\"ok\":true}"; };
+	Api.EndSession();
+	Api.ChoosePlaySessions(true);
+	TestEqual(TEXT("Explicitly ended sessions stay ended"), StartCalls, 1);
 	Api.SetPlaySessionScene(FString());
 	TestTrue(TEXT("Can clear the level"), LastScene.IsEmpty());
 	return true;
