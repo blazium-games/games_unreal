@@ -96,6 +96,10 @@ struct BLAZIUMGAMES_API FBlaziumBugFormOptions
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Texts")
 	FText DetailsText;
 
+	// Shown instead of DetailsText when ExtraDetails has a text.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Texts")
+	FText DetailsNoteText;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Texts")
 	FText SendText;
 

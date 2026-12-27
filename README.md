@@ -75,6 +75,7 @@ UBlaziumBugForm::OpenBugForm(this, Options);
 - Call `Init` first. The form works on Windows and Linux. On other systems and in the browser it says that this version of the game cannot send reports.
 - It takes a picture of the game before it opens, and shows it. **The picture and the technical details are off until the player ticks them, and nothing is sent before the player presses Send.**
 - The technical details are the level, the time, the engine, the system, the window size, the language, your `ExtraDetails` and the last 64 KiB of the game's log. The path of the home folder is shortened to `~`. Do not log passwords or personal data.
+- When `ExtraDetails` has a text, the checkbox shows `DetailsNoteText`, which also names the note from the game.
 - Without a connection the report stays on the device and is sent later: at the next start, after a sign-in or after another report. Up to five reports wait for up to seven days, and only for the player who wrote them. That works in a game that signs players in without the launcher. `SaveBugReport`, `SavedBugReports` and `ClearSavedBugReports` do the same for a form of your own.
 - Mouse, keyboard and gamepad work. Escape or the right gamepad button first leaves the text, then closes the form. The game pauses while the form is open. Set `bPauseGame` to false for an online game.
 - Change the colors, the font and every text in `FBlaziumBugFormOptions`. The default texts are in the namespace `BlaziumBugForm`, so the localization tools find them. Use a font with the letters of your languages.

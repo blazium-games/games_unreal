@@ -60,6 +60,7 @@ FBlaziumBugFormOptions::FBlaziumBugFormOptions()
 	, HintText(LOCTEXT("Hint", "What happened, and what did you expect?"))
 	, PictureText(LOCTEXT("Picture", "Send this picture"))
 	, DetailsText(LOCTEXT("Details", "Send technical details (scene, time, engine, system, window size, language, last log lines)"))
+	, DetailsNoteText(LOCTEXT("DetailsNote", "Send technical details (scene, time, engine, system, window size, language, last log lines, and a note from the game)"))
 	, SendText(LOCTEXT("Send", "Send"))
 	, CancelText(LOCTEXT("Cancel", "Cancel"))
 	, CloseText(LOCTEXT("Close", "Close"))
@@ -69,6 +70,11 @@ FBlaziumBugFormOptions::FBlaziumBugFormOptions()
 	, NoPictureText(LOCTEXT("NoPicture", "The picture could not be sent. The report was sent without it."))
 	, NotAvailableText(LOCTEXT("NotAvailable", "This version of the game cannot send reports."))
 {
+}
+
+const FText& BlaziumBugAnswer::DetailsLabel(const FBlaziumBugFormOptions& Options)
+{
+	return Options.ExtraDetails.IsEmpty() ? Options.DetailsText : Options.DetailsNoteText;
 }
 
 FBlaziumBugResult BlaziumBugAnswer::Read(const FString& Reply, bool bWithPicture, bool bSaved)
@@ -216,7 +222,7 @@ public:
 			];
 			Fields->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Choice(SendPicture, Options.PictureText, Font)];
 		}
-		Fields->AddSlot().AutoHeight()[Choice(SendDetails, Options.DetailsText, Font)];
+		Fields->AddSlot().AutoHeight()[Choice(SendDetails, BlaziumBugAnswer::DetailsLabel(Options), Font)];
 
 		ChildSlot
 		[

@@ -27,6 +27,11 @@ bool FBlaziumBugFormTest::RunTest(const FString& Parameters)
 	Result = BlaziumBugAnswer::Read(FString(), false, false);
 	TestTrue(TEXT("no library"), Result.State == EBlaziumBugState::Failed && Result.Code == TEXT("not_available") && Result.Error.IsEmpty());
 
+	FBlaziumBugFormOptions Options;
+	TestFalse(TEXT("no note from the game"), BlaziumBugAnswer::DetailsLabel(Options).ToString().Contains(TEXT("note from the game")));
+	Options.ExtraDetails = TEXT("level: 3");
+	TestTrue(TEXT("a note from the game"), BlaziumBugAnswer::DetailsLabel(Options).ToString().EndsWith(TEXT("last log lines, and a note from the game)")));
+
 	const FString Path = FPaths::CreateTempFilename(*FPaths::ProjectSavedDir(), TEXT("BlaziumLog"), TEXT(".log"));
 	TestTrue(TEXT("saved"), FFileHelper::SaveStringToFile(TEXT("first line\nopened C:\\Homes\\ann\\save.dat\nand C:/Homes/ann/x"), *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM));
 	TestEqual(TEXT("whole log"), BlaziumBugAnswer::LogEnd(Path, 1000, TEXT("C:/Homes/ann/")), FString(TEXT("first line\nopened ~\\save.dat\nand ~/x")));
