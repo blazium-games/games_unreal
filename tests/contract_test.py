@@ -3,7 +3,7 @@ import hashlib
 import re
 import sys
 
-# Keep this list aligned with games_sdk/public/blazium/blazium_api_flat.h (sdk-v2.4.8).
+# Keep this list aligned with games_sdk/public/blazium/blazium_api_flat.h (sdk-v2.4.9).
 SYMBOLS = [
     "BlaziumAPI_InitFlat",
     "BlaziumAPI_Shutdown",
@@ -41,6 +41,9 @@ SYMBOLS = [
     "BlaziumAPI_GetSteamExpires",
     "BlaziumAPI_ReportBug",
     "BlaziumAPI_ReportInGameBug",
+    "BlaziumAPI_SaveBugReport",
+    "BlaziumAPI_SavedBugReports",
+    "BlaziumAPI_ClearSavedBugReports",
     "BlaziumAPI_BugNotices",
     "BlaziumAPI_AckBugNotices",
     "BlaziumAPI_Ownership",
@@ -85,12 +88,12 @@ SYMBOLS = [
     "BlaziumAPI_RemoteConfig",
 ]
 
-# The player library from the sdk-v2.4.8 release of games_sdk. Copy new files from a release after
+# The player library from the sdk-v2.4.9 release of games_sdk. Copy new files from a release after
 # checking its SHA256SUMS.txt, and update these hashes and the version in README.md.
 LIBRARY = {
-    "Binaries/Win64/blazium_api64.dll": "2e714ce4f6a438e44963ceac229d9beb36443d30441263afa5db1e9cafddbef2",
-    "Binaries/Win64/blazium_api64.lib": "8c32c6f33027ecbf1c0e0ca3ddc5f56da52d30e69e220546e432aa0868011b28",
-    "Binaries/Linux/libblazium_api.so": "d5dbd575f7a02d9522fdb34cb1c61ed5ab2f05033114e30fb940438de0cea53d",
+    "Binaries/Win64/blazium_api64.dll": "e6a166546cfa5c4d0c43a6dc3dec989e4f6f314c8edbb9868afe922c0875e9c5",
+    "Binaries/Win64/blazium_api64.lib": "c7ec9b51d6c7d292b27861df762cc01e312d40f95872dc6d76ce208f80052b08",
+    "Binaries/Linux/libblazium_api.so": "5bfc62daff31e459be3fe76eb3d270a72978393243afaac57cb29ead1b3a1d6f",
 }
 for file, want in LIBRARY.items():
     data = Path(file).read_bytes()
@@ -373,5 +376,10 @@ if "BLAZIUM_WEB" not in player_cpp or 'TEXT("GetToken")' not in player_cpp or "I
     sys.exit(1)
 if "BLAZIUM_WEB" not in sapi_cpp or "CallMapped" not in sapi_cpp or 'TEXT("CallLogic")' not in sapi_cpp:
     print("CallLogic does not use the web host")
+    sys.exit(1)
+# The owner allowed these words: the checkboxes name the version of the operating system, because it is sent.
+form = Path("Source/BlaziumGames/Private/BlaziumBugForm.cpp").read_text(encoding="utf-8")
+if form.count("engine, operating system and its version, window size, language, last log lines") != 2:
+    print("the bug report form does not name the operating system and its version")
     sys.exit(1)
 print("unreal contract ok")

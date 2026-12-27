@@ -64,6 +64,21 @@ FString UBlaziumBlueprintLibrary::ReportBug(const FString& Message, const FStrin
 	return FBlaziumApi::Get().ReportBug(Message, ClientVersion, OsName, Arch, LogText, BuildId, ScreenshotPath);
 }
 
+FString UBlaziumBlueprintLibrary::SaveBugReport(const FString& Message, const FString& ClientVersion, const FString& OsName, const FString& Arch, const FString& LogText, const FString& BuildId, const FString& ScreenshotPath)
+{
+	return FBlaziumApi::Get().SaveBugReport(Message, ClientVersion, OsName, Arch, LogText, BuildId, ScreenshotPath);
+}
+
+FString UBlaziumBlueprintLibrary::SavedBugReports()
+{
+	return FBlaziumApi::Get().SavedBugReports();
+}
+
+FString UBlaziumBlueprintLibrary::ClearSavedBugReports()
+{
+	return FBlaziumApi::Get().ClearSavedBugReports();
+}
+
 FString UBlaziumBlueprintLibrary::BugNotices()
 {
 	return FBlaziumApi::Get().BugNotices();

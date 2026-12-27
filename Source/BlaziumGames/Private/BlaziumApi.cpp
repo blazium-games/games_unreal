@@ -115,6 +115,10 @@ struct FBlaziumApi::FNative
 	CStrFn BlaziumAPI_DeleteMyData = nullptr;
 	CStrFn BlaziumAPI_FetchRemoteConfig = nullptr;
 	CStrFn BlaziumAPI_RemoteConfig = nullptr;
+	// Added in SDK 2.4.9.
+	ReportInGameBugFn BlaziumAPI_SaveBugReport = nullptr;
+	CStrFn BlaziumAPI_SavedBugReports = nullptr;
+	CStrFn BlaziumAPI_ClearSavedBugReports = nullptr;
 };
 
 namespace
@@ -294,6 +298,9 @@ bool FBlaziumApi::EnsureLoaded()
 	BindExport(Dll, TEXT("BlaziumAPI_DeleteMyData"), Native->BlaziumAPI_DeleteMyData);
 	BindExport(Dll, TEXT("BlaziumAPI_FetchRemoteConfig"), Native->BlaziumAPI_FetchRemoteConfig);
 	BindExport(Dll, TEXT("BlaziumAPI_RemoteConfig"), Native->BlaziumAPI_RemoteConfig);
+	BindExport(Dll, TEXT("BlaziumAPI_SaveBugReport"), Native->BlaziumAPI_SaveBugReport);
+	BindExport(Dll, TEXT("BlaziumAPI_SavedBugReports"), Native->BlaziumAPI_SavedBugReports);
+	BindExport(Dll, TEXT("BlaziumAPI_ClearSavedBugReports"), Native->BlaziumAPI_ClearSavedBugReports);
 	return true;
 }
 
@@ -1631,5 +1638,46 @@ FString FBlaziumApi::RemoteConfig()
 	if (Mode != EMode::Client || Native == nullptr) { return NoStandalone(false); }
 	if (Native->BlaziumAPI_RemoteConfig == nullptr) { return NoStandalone(true); }
 	return CopyUtf8(Native->BlaziumAPI_RemoteConfig());
+#endif
+}
+
+FString FBlaziumApi::SaveBugReport(const FString& Message, const FString& ClientVersion, const FString& OsName, const FString& Arch, const FString& LogText, const FString& BuildId, const FString& ScreenshotPath)
+{
+#if BLAZIUM_WEB
+	return NoStandalone(false);
+#else
+	if (Mode != EMode::Client || Native == nullptr) { return NoStandalone(false); }
+	if (Native->BlaziumAPI_SaveBugReport == nullptr) { return NoStandalone(true); }
+	FString Missing;
+	const FUtf8Arg MessageUtf8(Message);
+	const FUtf8Arg VersionUtf8(ClientVersion);
+	const FUtf8Arg OsUtf8(OsName);
+	const FUtf8Arg ArchUtf8(Arch);
+	const FUtf8Arg LogUtf8(LogText);
+	const FUtf8Arg BuildUtf8(BuildId);
+	const FUtf8Arg ShotUtf8(BlaziumScreenshot::Check(ScreenshotPath, 2 * 1024 * 1024, false, Missing));
+	return BlaziumScreenshot::Note(CopyUtf8(Native->BlaziumAPI_SaveBugReport(MessageUtf8.Get(), VersionUtf8.Get(), OsUtf8.Get(), ArchUtf8.Get(), LogUtf8.Get(), BuildUtf8.Get(), ShotUtf8.Get())), Missing);
+#endif
+}
+
+FString FBlaziumApi::SavedBugReports()
+{
+#if BLAZIUM_WEB
+	return NoStandalone(false);
+#else
+	if (Mode != EMode::Client || Native == nullptr) { return NoStandalone(false); }
+	if (Native->BlaziumAPI_SavedBugReports == nullptr) { return NoStandalone(true); }
+	return CopyUtf8(Native->BlaziumAPI_SavedBugReports());
+#endif
+}
+
+FString FBlaziumApi::ClearSavedBugReports()
+{
+#if BLAZIUM_WEB
+	return NoStandalone(false);
+#else
+	if (Mode != EMode::Client || Native == nullptr) { return NoStandalone(false); }
+	if (Native->BlaziumAPI_ClearSavedBugReports == nullptr) { return NoStandalone(true); }
+	return CopyUtf8(Native->BlaziumAPI_ClearSavedBugReports());
 #endif
 }

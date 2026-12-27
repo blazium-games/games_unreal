@@ -33,6 +33,11 @@ public:
 	FString GetSteamId();
 	FString GetSteamExpires();
 	FString ReportBug(const FString& Message, const FString& ClientVersion, const FString& OsName, const FString& Arch, const FString& LogText, const FString& BuildId = FString(), const FString& ScreenshotPath = FString());
+	// Keeps a report that ReportBug could not send (code "service_unavailable"), and RunClientCallbacks sends it later.
+	// Only for a game that signs players in without the launcher.
+	FString SaveBugReport(const FString& Message, const FString& ClientVersion, const FString& OsName, const FString& Arch, const FString& LogText, const FString& BuildId = FString(), const FString& ScreenshotPath = FString());
+	FString SavedBugReports();
+	FString ClearSavedBugReports();
 	FString BugNotices();
 	FString AckBugNotices(const FString& UidsJson);
 	FString Ownership(const FString& Edition, const FString& ListingUid);

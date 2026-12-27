@@ -47,6 +47,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Blazium")
 	static FString ReportBug(const FString& Message, const FString& ClientVersion, const FString& OsName, const FString& Arch, const FString& LogText, const FString& BuildId, const FString& ScreenshotPath);
 	UFUNCTION(BlueprintCallable, Category = "Blazium")
+	static FString SaveBugReport(const FString& Message, const FString& ClientVersion, const FString& OsName, const FString& Arch, const FString& LogText, const FString& BuildId, const FString& ScreenshotPath);
+	UFUNCTION(BlueprintCallable, Category = "Blazium")
+	static FString SavedBugReports();
+	UFUNCTION(BlueprintCallable, Category = "Blazium")
+	static FString ClearSavedBugReports();
+	UFUNCTION(BlueprintCallable, Category = "Blazium")
 	static FString BugNotices();
 
 	UFUNCTION(BlueprintCallable, Category = "Blazium")

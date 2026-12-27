@@ -56,7 +56,7 @@ jobs:
           rm -rf dist
           mkdir -p dist/BlaziumGames
           cp BlaziumGames.uplugin README.md LICENSE dist/BlaziumGames/
-          cp -a Source docs Binaries Web dist/BlaziumGames/
+          cp -a Source Content docs Binaries Web dist/BlaziumGames/
           python3 - <<'PY'
           import json, os, zipfile
           from pathlib import Path
@@ -67,7 +67,7 @@ jobs:
           ver = os.environ["VER"]
           archive = Path(f"dist/BlaziumGames-{ver}.zip")
           allow_files = {"BlaziumGames.uplugin", "README.md", "LICENSE"}
-          allow_dirs = ("Source/", "docs/", "Web/")
+          allow_dirs = ("Source/", "Content/", "docs/", "Web/")
           allowed_native = {
               "Binaries/Win64/blazium_api64.dll",
               "Binaries/Win64/blazium_api64.lib",

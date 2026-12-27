@@ -5,6 +5,8 @@
 #include "Tickable.h"
 #include "BlaziumSubsystem.generated.h"
 
+class UBlaziumBugForm;
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FBlaziumRemoteConfigUpdated);
 
 UCLASS()
@@ -22,6 +24,10 @@ public:
 	// The remote config of the game changed.
 	UPROPERTY(BlueprintAssignable, Category = "Blazium|Remote Config")
 	FBlaziumRemoteConfigUpdated OnRemoteConfigUpdated;
+
+	// The last "Report a bug" form. UBlaziumBugForm::OpenBugForm sets it.
+	UPROPERTY(Transient)
+	TObjectPtr<UBlaziumBugForm> BugForm;
 
 private:
 	void StartAnalyticsSession();
