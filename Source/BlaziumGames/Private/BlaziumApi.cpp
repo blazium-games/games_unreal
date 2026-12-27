@@ -1564,6 +1564,19 @@ bool FBlaziumApi::StartAutomaticSession()
 	return bAccepted;
 }
 
+void FBlaziumApi::EndAutomaticSession()
+{
+#if !BLAZIUM_WEB
+	// An explicit End Session already closed the native run. A second end at
+	// teardown would extend its recorded duration to the time of shutdown.
+	if (!FBlaziumEventSender::bWithoutLibrary && Native && !Native->bAutomaticSessionRequested)
+	{
+		return;
+	}
+#endif
+	EndSession();
+}
+
 FString FBlaziumApi::StartSession()
 {
 #if BLAZIUM_WEB
@@ -1826,8 +1839,18 @@ bool FBlaziumNativePlaySessionTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Declining never starts a session"), StartCalls, 0);
 	Api.ChoosePlaySessions(true);
 	TestEqual(TEXT("An answer after the first tick starts the automatic session"), StartCalls, 1);
-	Library.BlaziumAPI_EndSession = []() -> const char* { return "{\"ok\":true}"; };
+	static int32 EndCalls;
+	EndCalls = 0;
+	Library.BlaziumAPI_EndSession = []() -> const char* {
+		++EndCalls;
+		return "{\"ok\":true}";
+	};
 	Api.EndSession();
+	Api.EndAutomaticSession();
+	TestEqual(TEXT("Teardown does not repeat an explicit end"), EndCalls, 1);
+	Library.bAutomaticSessionRequested = true;
+	Api.EndAutomaticSession();
+	TestEqual(TEXT("Teardown ends an automatic run"), EndCalls, 2);
 	Api.ChoosePlaySessions(true);
 	TestEqual(TEXT("Explicitly ended sessions stay ended"), StartCalls, 1);
 	Api.SetPlaySessionScene(FString());

@@ -10,10 +10,20 @@
 #include "Engine/World.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/CoreDelegates.h"
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#endif
 
 namespace
 {
 UBlaziumSubsystem* GCallbackOwner = nullptr;
+
+// FTickableGameObject also registers the class default object. It has no game
+// instance and must never take ownership of callbacks from a running game.
+bool HasTickContext(const UBlaziumSubsystem* Subsystem)
+{
+	return !Subsystem->IsTemplate() && IsValid(Subsystem->GetGameInstance());
+}
 }
 
 void UBlaziumSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -68,7 +78,7 @@ void UBlaziumSubsystem::Deinitialize()
 	if (bSessionStarted)
 	{
 		bSessionStarted = false;
-		FBlaziumApi::Get().EndSession();
+		FBlaziumApi::Get().EndAutomaticSession();
 	}
 	if (GCallbackOwner == this)
 	{
@@ -85,6 +95,10 @@ void UBlaziumSubsystem::Deinitialize()
 void UBlaziumSubsystem::Tick(float DeltaTime)
 {
 	(void)DeltaTime;
+	if (!HasTickContext(this))
+	{
+		return;
+	}
 	if (GCallbackOwner != nullptr && !IsValid(GCallbackOwner))
 	{
 		GCallbackOwner = nullptr;
@@ -146,6 +160,27 @@ TStatId UBlaziumSubsystem::GetStatId() const
 
 bool UBlaziumSubsystem::IsTickable() const
 {
+	if (!HasTickContext(this))
+	{
+		return false;
+	}
 	const FBlaziumApi& Api = FBlaziumApi::Get();
 	return Api.IsClientSession() || Api.IsServerSession() || FBlaziumEventSender::Current.IsValid() || FBlaziumMetricSender::Get().IsEnabled();
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlaziumSubsystemTemplateTest, "Blazium.Subsystem.Template",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FBlaziumSubsystemTemplateTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	TGuardValue<UBlaziumSubsystem*> RestoreOwner(GCallbackOwner, nullptr);
+	UBlaziumSubsystem* Defaults = GetMutableDefault<UBlaziumSubsystem>();
+	TestFalse(TEXT("The class default object has no tick context"), HasTickContext(Defaults));
+	TestFalse(TEXT("The class default object cannot tick"), Defaults->IsTickable());
+	Defaults->Tick(0.0f);
+	TestNull(TEXT("The class default object cannot take callbacks"), GCallbackOwner);
+	return true;
+}
+#endif
