@@ -8,6 +8,9 @@
 #include "BlaziumWebBackend.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Paths.h"
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#endif
 
 #if PLATFORM_WINDOWS
 #define BLAZIUM_CALL __cdecl
@@ -110,6 +113,10 @@ struct FBlaziumApi::FNative
 	CStrFn BlaziumAPI_StartSession = nullptr;
 	CStrFn BlaziumAPI_EndSession = nullptr;
 	CStrArgFn BlaziumAPI_SetConsent = nullptr;
+	typedef const char* (BLAZIUM_CALL* ConsentTextFn)(const char* Choices, int32 Text);
+	ConsentTextFn BlaziumAPI_SetConsentForText = nullptr;
+	CStrArgFn BlaziumAPI_SetScene = nullptr;
+	bool bWarnedAboutSessions = false;
 	CStrFn BlaziumAPI_FlushEvents = nullptr;
 	CStrFn BlaziumAPI_ResetInstallId = nullptr;
 	CStrFn BlaziumAPI_DeleteMyData = nullptr;
@@ -293,6 +300,8 @@ bool FBlaziumApi::EnsureLoaded()
 	BindExport(Dll, TEXT("BlaziumAPI_StartSession"), Native->BlaziumAPI_StartSession);
 	BindExport(Dll, TEXT("BlaziumAPI_EndSession"), Native->BlaziumAPI_EndSession);
 	BindExport(Dll, TEXT("BlaziumAPI_SetConsent"), Native->BlaziumAPI_SetConsent);
+	BindExport(Dll, TEXT("BlaziumAPI_SetConsentForText"), Native->BlaziumAPI_SetConsentForText);
+	BindExport(Dll, TEXT("BlaziumAPI_SetScene"), Native->BlaziumAPI_SetScene);
 	BindExport(Dll, TEXT("BlaziumAPI_FlushEvents"), Native->BlaziumAPI_FlushEvents);
 	BindExport(Dll, TEXT("BlaziumAPI_ResetInstallId"), Native->BlaziumAPI_ResetInstallId);
 	BindExport(Dll, TEXT("BlaziumAPI_DeleteMyData"), Native->BlaziumAPI_DeleteMyData);
@@ -1580,6 +1589,47 @@ FString FBlaziumApi::Choose(const FString& ChoicesJson)
 #endif
 }
 
+bool FBlaziumApi::HasPlaySessionApi()
+{
+	if (Native == nullptr || Mode != EMode::Client)
+	{
+		return false;
+	}
+	if (Native->BlaziumAPI_SetConsentForText && Native->BlaziumAPI_SetScene)
+	{
+		return true;
+	}
+	if (!Native->bWarnedAboutSessions)
+	{
+		Native->bWarnedAboutSessions = true;
+		UE_LOG(LogTemp, Warning, TEXT("Blazium play sessions require Games SDK 2.4.11 or later. Play sessions are disabled."));
+	}
+	return false;
+}
+
+FString FBlaziumApi::ChoosePlaySessions(bool bAllow)
+{
+	if (Mode != EMode::Client || Native == nullptr)
+	{
+		return NoStandalone(false);
+	}
+	if (!HasPlaySessionApi())
+	{
+		// A refusal must still turn off usage on a library without versioned consent.
+		return bAllow ? BlaziumEvents::Fail(TEXT("sdk_too_old"), TEXT("Play sessions require Games SDK 2.4.11.")) : SetConsent(TEXT("{\"usage\":false}"));
+	}
+	return CopyUtf8(Native->BlaziumAPI_SetConsentForText(bAllow ? "{\"usage\":true}" : "{\"usage\":false}", FBlaziumEventSender::PlaySessionText));
+}
+
+void FBlaziumApi::SetPlaySessionScene(const FString& Scene)
+{
+	if (HasPlaySessionApi())
+	{
+		const FUtf8Arg Name(Scene);
+		Native->BlaziumAPI_SetScene(Name.Get());
+	}
+}
+
 FString FBlaziumApi::FlushEvents()
 {
 #if BLAZIUM_WEB
@@ -1681,3 +1731,41 @@ FString FBlaziumApi::ClearSavedBugReports()
 	return CopyUtf8(Native->BlaziumAPI_ClearSavedBugReports());
 #endif
 }
+
+#if WITH_DEV_AUTOMATION_TESTS && !BLAZIUM_WEB
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlaziumNativePlaySessionTest, "Blazium.NativePlaySession",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FBlaziumNativePlaySessionTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	FBlaziumApi Api;
+	FBlaziumApi::FNative Library;
+	Api.Native = &Library;
+	TestTrue(TEXT("No choice before initialization"), Api.ChoosePlaySessions(true).Contains(TEXT("no_host")));
+	Api.Mode = FBlaziumApi::EMode::Client;
+	AddExpectedError(TEXT("Blazium play sessions require Games SDK"), EAutomationExpectedErrorFlags::Contains, 1);
+	TestTrue(TEXT("An older library cannot grant sessions"), Api.ChoosePlaySessions(true).Contains(TEXT("sdk_too_old")));
+	Api.SetPlaySessionScene(TEXT("Canyon"));
+	Library.BlaziumAPI_SetConsentForText = [](const char* Choices, int32 Version) -> const char* {
+		if (Version != 2) { return "unexpected"; }
+		if (FCStringAnsi::Strcmp(Choices, "{\"usage\":true}") == 0) { return "approved"; }
+		if (FCStringAnsi::Strcmp(Choices, "{\"usage\":false}") == 0) { return "declined"; }
+		return "unexpected";
+	};
+	TestTrue(TEXT("Both exports are required"), Api.ChoosePlaySessions(true).Contains(TEXT("sdk_too_old")));
+	static FString LastScene;
+	LastScene.Reset();
+	Library.BlaziumAPI_SetScene = [](const char* Scene) -> const char* {
+		LastScene = UTF8_TO_TCHAR(Scene);
+		return "{}";
+	};
+	TestEqual(TEXT("Usage approved with text 2"), Api.ChoosePlaySessions(true), FString(TEXT("approved")));
+	TestEqual(TEXT("Usage refused with text 2"), Api.ChoosePlaySessions(false), FString(TEXT("declined")));
+	Api.SetPlaySessionScene(TEXT("Canyon"));
+	TestEqual(TEXT("Level reaches the library"), LastScene, FString(TEXT("Canyon")));
+	Api.SetPlaySessionScene(FString());
+	TestTrue(TEXT("Can clear the level"), LastScene.IsEmpty());
+	return true;
+}
+#endif

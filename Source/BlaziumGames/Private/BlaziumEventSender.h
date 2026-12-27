@@ -71,6 +71,7 @@ public:
 	FString SetGlobalFields(const FString& FieldsJson);
 	FString SetPlayerGroup(const FString& Group, const FString& Value);
 	FString SetConsent(const FString& ChoicesJson);
+	static constexpr int32 PlaySessionText = 2;
 	FString SetPlaySessionConsent(bool bAllow);
 	void SetScene(const FString& Name) { Scene = Name.Left(255); }
 	FString Flush();
@@ -109,7 +110,6 @@ private:
 		int32 StoredBytes() const;
 	};
 
-	static constexpr int32 PlaySessionText = 2;
 	FString ApplyConsent(const FString& ChoicesJson, int32 TextVersion);
 	bool SessionsAgreed() const { return bDecided && bUsage && ConsentText == PlaySessionText; }
 	bool AliveDue() const;

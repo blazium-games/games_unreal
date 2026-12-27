@@ -418,16 +418,20 @@ FString UBlaziumBlueprintLibrary::GetPlaySessionConsentText()
 
 FString UBlaziumBlueprintLibrary::SetPlaySessionConsent(const FString& DisplayedText, bool bAllow)
 {
-	if (!FBlaziumEventSender::bWithoutLibrary)
-	{
-		return BlaziumEvents::Fail(TEXT("NOT_SUPPORTED"), TEXT("Play session consent is available on Android, iOS and Mac."));
-	}
 	if (bAllow && !DisplayedText.Equals(GetPlaySessionConsentText(), ESearchCase::CaseSensitive))
 	{
 		return BlaziumEvents::Bad(TEXT("Show the current play session consent text first."));
 	}
 	const TSharedPtr<FBlaziumEventSender> Sender = FBlaziumEventSender::Current;
-	return Sender.IsValid() ? Sender->SetPlaySessionConsent(bAllow) : FBlaziumEventSender::NotConfigured();
+	if (FBlaziumEventSender::bWithoutLibrary)
+	{
+		return Sender.IsValid() ? Sender->SetPlaySessionConsent(bAllow) : FBlaziumEventSender::NotConfigured();
+	}
+#if BLAZIUM_WEB
+	return BlaziumEvents::Fail(TEXT("NOT_SUPPORTED"), TEXT("Use the browser player consent prompt."));
+#else
+	return FBlaziumApi::Get().ChoosePlaySessions(bAllow);
+#endif
 }
 
 FString UBlaziumBlueprintLibrary::FlushEvents()

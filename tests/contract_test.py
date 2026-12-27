@@ -3,7 +3,7 @@ import hashlib
 import re
 import sys
 
-# Keep this list aligned with games_sdk/public/blazium/blazium_api_flat.h (sdk-v2.4.10).
+# Keep this list aligned with games_sdk/public/blazium/blazium_api_flat.h (sdk-v2.4.11).
 SYMBOLS = [
     "BlaziumAPI_InitFlat",
     "BlaziumAPI_Shutdown",
@@ -86,14 +86,16 @@ SYMBOLS = [
     "BlaziumAPI_DeleteMyData",
     "BlaziumAPI_FetchRemoteConfig",
     "BlaziumAPI_RemoteConfig",
+    "BlaziumAPI_SetConsentForText",
+    "BlaziumAPI_SetScene",
 ]
 
-# The player library from the sdk-v2.4.10 release of games_sdk. Copy new files from a release after
+# The player library from the sdk-v2.4.11 release of games_sdk. Copy new files from a release after
 # checking its SHA256SUMS.txt, and update these hashes and the version in README.md.
 LIBRARY = {
-    "Binaries/Win64/blazium_api64.dll": "1cc8e2d5d773587bf07585e477dc673792d3a3ce4c9093fdc423e3a46976812d",
-    "Binaries/Win64/blazium_api64.lib": "c7ec9b51d6c7d292b27861df762cc01e312d40f95872dc6d76ce208f80052b08",
-    "Binaries/Linux/libblazium_api.so": "27cfdf26e9f90b171034943f656a1b3e048bfcb94fdd0215813968f8213cec8f",
+    "Binaries/Win64/blazium_api64.dll": "d44992c4a89700528eef611f847e106bea8652e3c8c47bab598efb230055a30a",
+    "Binaries/Win64/blazium_api64.lib": "52d6157c7b6e6580ededfdf3f8560ccec578bbe2b1ec542fecf93c1e79036d9b",
+    "Binaries/Linux/libblazium_api.so": "caff06eefda62a5999ad05cfa2e381350f6f4fe703094b8b0a095aebe984b472",
 }
 
 # BuildPlugin filters out native dependencies outside Binaries/ThirdParty by default.
@@ -125,7 +127,8 @@ if header.is_file():
     found = re.findall(r"S_CALLTYPE\s+([A-Za-z0-9_]+)\s*\(", header.read_text(encoding="utf-8"))
     # The callback setters are for hosts that cannot poll; the plugin polls with RunCallbacks.
     found = [name for name in found if name not in ("BlaziumAPI_SetConnectionCallback", "BlaziumAPI_SetUserChangedCallback")]
-    if found != SYMBOLS:
+    # SetUserDir is for launcher screenshot handling, independent of session consent.
+    if found != SYMBOLS + ["BlaziumAPI_SetUserDir"]:
         print("flat header exports differ from the contract list")
         print("header: " + ", ".join(found))
         sys.exit(1)
