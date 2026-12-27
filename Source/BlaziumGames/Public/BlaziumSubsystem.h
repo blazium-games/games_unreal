@@ -39,4 +39,5 @@ private:
 	double NextSessionTry = 0;
 	bool bSessionStarted = false;
 	FName Map; // of the metrics
+	FName SessionMap; // usage can be enabled independently of metrics
 };

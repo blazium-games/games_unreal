@@ -4,7 +4,7 @@ Unreal plugin `BlaziumGames` for [Blazium Games](https://blazium.games), a game 
 
 Download a release zip and copy the `BlaziumGames` folder to `Plugins/BlaziumGames`, then enable Blazium Games. Windows and Linux are the supported targets.
 
-The plugin ships `blazium_api64.dll` and `blazium_api64.lib` in `Binaries/Win64`, and `libblazium_api.so` in `Binaries/Linux`, from the [sdk-v2.4.10](https://github.com/blazium-games/games_sdk/releases/tag/sdk-v2.4.10) release. The libraries have their own terms, the [SDK agreement](https://github.com/blazium-games/games_sdk/blob/main/SDK_AGREEMENT.txt). On Linux the library supports x86-64 systems with glibc 2.28 and the libstdc++ of GCC 8, or newer. Debian 10, Ubuntu 20.04 and RHEL 8 are the oldest that have both. The plugin loads the library from beside the game executable and talks to the Blazium launcher on the player's machine. The native client part of this plugin does not call `api.blazium.online`; the player session described under [Player sign-in without the launcher](#player-sign-in-without-the-launcher-220) does, over HTTPS, and needs no library. macOS has no player build of the library.
+The plugin ships `blazium_api64.dll` and `blazium_api64.lib` in `Binaries/Win64`, and `libblazium_api.so` in `Binaries/Linux`, from the [sdk-v2.4.11](https://github.com/blazium-games/games_sdk/releases/tag/sdk-v2.4.11) release. The libraries have their own terms, the [SDK agreement](https://github.com/blazium-games/games_sdk/blob/main/SDK_AGREEMENT.txt). On Linux the library supports x86-64 systems with glibc 2.28 and the libstdc++ of GCC 8, or newer. Debian 10, Ubuntu 20.04 and RHEL 8 are the oldest that have both. The plugin loads the library from beside the game executable and talks to the Blazium launcher on the player's machine. The native client part of this plugin does not call `api.blazium.online`; the player session described under [Player sign-in without the launcher](#player-sign-in-without-the-launcher-220) does, over HTTPS, and needs no library. macOS has no player build of the library.
 
 Put `game.blaze` beside the game executable. This plugin does not read or write that file.
 
@@ -169,6 +169,16 @@ FBlaziumMetrics::Distribution(TEXT("level_load_time"), 840, TEXT("ms"));
 #### Sessions
 
 Turn on **Automatic Session** in the same settings to start the session with the game and end it with the game. It is off, because your game may already call `StartSession` and `EndSession`. On Android, iOS and macOS the plugin also sends what waits when the player leaves the app, and starts a new session after 30 minutes away.
+
+#### Play session consent in Blueprints
+
+On Windows and Linux, initialize the client first. On Android, iOS and macOS, configure analytics with the game and build IDs. Leave **Require Consent** on.
+
+1. Show the exact string from **Get Play Session Consent Text** beside an unchecked option. Save the displayed string so the answer refers to the words the player actually saw.
+2. When the player answers, pass that string and their choice to **Set Play Session Consent**. A changed prompt cannot grant permission. A refusal turns off usage. Use **Set Consent** separately for the other choices.
+3. With manual sessions, call **Start Session** if no session is running and **End Session** on a normal exit. The plugin supplies the current map name. An approved session reports the level once a minute while the game is active.
+
+A plain usage choice in **Set Consent** cannot grant play sessions. A killed run is reported only if that run had permission. The bundled Windows and Linux libraries support this from SDK 2.4.11. An older library returns `sdk_too_old` for approval and logs a warning once. Do not substitute a plain usage choice for approval.
 
 #### Browser
 

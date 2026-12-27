@@ -129,6 +129,14 @@ public:
 	void Release();
 
 private:
+	friend class UBlaziumBlueprintLibrary;
+	friend class UBlaziumSubsystem;
+	friend class FBlaziumNativePlaySessionTest;
+	FString ChoosePlaySessions(bool bAllow);
+	void SetPlaySessionScene(const FString& Scene);
+	bool StartAutomaticSession();
+	bool HasPlaySessionApi();
+
 	FBlaziumApi() = default;
 	~FBlaziumApi() = default;
 
