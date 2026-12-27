@@ -103,6 +103,16 @@ There are typed calls for levels, currencies, items, purchases, ads, errors and 
 
 With that library, set `"require_consent": true` in `game.blaze` (an older library refuses the file with this key), so that nothing is stored or sent before the player chose. Without it, events are sent until the player refuses. A refusal deletes the events that were not sent yet.
 
+#### Sample level (2.8.0)
+
+The level `Samples/AnalyticsSample` asks the player once, then sends `level_start` and `level_complete` with a score.
+
+1. Set the game uid and the build id in **Project Settings > Plugins > Blazium Games**.
+2. In the Content Browser settings, turn on **Show Plugin Content**. Open **Blazium Games Content > Samples > AnalyticsSample**.
+3. Press Play, answer the question, then start and finish the level. The Output Log shows the answers of the service, and the events are in your dashboard under **Live events**.
+
+The level was saved with Unreal 5.9 and does not open in an older version. There, place the actor **Blazium Analytics Sample** in an empty level. Its code is in `Source/BlaziumGames/Private/Samples`; copy it into your game and change it.
+
 #### Android, iOS and macOS
 
 There is no Blazium library for these platforms. From 2.6.0 the plugin sends the events itself:

@@ -8,7 +8,7 @@
   "CreatedBy": "Blazium",
   "DocsURL": "https://docs.blazium.games/docs/engines",
   "EnabledByDefault": true,
-  "CanContainContent": false,
+  "CanContainContent": true,
   "Modules": [
     {
       "Name": "BlaziumGames",
