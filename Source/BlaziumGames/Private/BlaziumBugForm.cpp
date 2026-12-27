@@ -59,7 +59,7 @@ FBlaziumBugFormOptions::FBlaziumBugFormOptions()
 	: TitleText(LOCTEXT("Title", "Report a bug"))
 	, HintText(LOCTEXT("Hint", "What happened, and what did you expect?"))
 	, PictureText(LOCTEXT("Picture", "Send this picture"))
-	, DetailsText(LOCTEXT("Details", "Send technical details (scene, system, last log lines)"))
+	, DetailsText(LOCTEXT("Details", "Send technical details (system, last log lines)"))
 	, SendText(LOCTEXT("Send", "Send"))
 	, CancelText(LOCTEXT("Cancel", "Cancel"))
 	, CloseText(LOCTEXT("Close", "Close"))
@@ -687,20 +687,8 @@ FBlaziumBugResult UBlaziumBugForm::Report() const
 FString UBlaziumBugForm::Details() const
 {
 	FString Text;
-	if (const UWorld* Here = World.Get())
-	{
-		Text += TEXT("scene: ") + UWorld::RemovePIEPrefix(Here->GetMapName()) + TEXT("\n");
-	}
-	Text += TEXT("time: ") + FDateTime::UtcNow().ToString(TEXT("%Y-%m-%d %H:%M:%SZ")) + TEXT("\n");
 	Text += TEXT("engine: Unreal ") + FEngineVersion::Current().ToString(EVersionComponent::Patch) + TEXT("\n");
 	Text += TEXT("system: ") + FPlatformMisc::GetOSVersion() + TEXT("\n");
-	if (Viewport.IsValid())
-	{
-		FVector2D Size;
-		Viewport->GetViewportSize(Size);
-		Text += FString::Printf(TEXT("window: %d x %d\n"), static_cast<int32>(Size.X), static_cast<int32>(Size.Y));
-	}
-	Text += TEXT("language: ") + FPlatformMisc::GetDefaultLanguage() + TEXT("\n");
 	if (!Options.ExtraDetails.IsEmpty())
 	{
 		Text += TEXT("\n") + Options.ExtraDetails + TEXT("\n");
