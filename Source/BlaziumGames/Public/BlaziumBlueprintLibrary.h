@@ -128,6 +128,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
 	static FString SetConsent(const FString& ChoicesJson);
 
+	// Show this text beside an unchecked usage choice on desktop and mobile.
+	UFUNCTION(BlueprintPure, Category = "Blazium|Analytics")
+	static FString GetPlaySessionConsentText();
+
+	// Only call from that prompt. Pass the text the player saw and the choice they made.
+	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
+	static FString SetPlaySessionConsent(const FString& DisplayedText, bool bAllow);
+
 	UFUNCTION(BlueprintCallable, Category = "Blazium|Analytics")
 	static FString FlushEvents();
 

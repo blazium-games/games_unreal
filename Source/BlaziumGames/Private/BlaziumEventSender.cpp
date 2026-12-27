@@ -39,6 +39,9 @@ bool FBlaziumEventSender::bWithoutLibrary = false;
 namespace BlaziumEvents
 {
 const TCHAR* const NoConsent = TEXT("{\"ok\":true,\"queued\":false,\"reason\":\"consent_required\"}");
+// Legacy rows are bare events. Wrap agreed rows so a custom field on an old
+// event can never grant consent. No envelope is copied into a request.
+constexpr TCHAR AgreedPrefix[] = TEXT("{\"agreed_v2\":");
 constexpr int32 SendAtEvents = 50;
 constexpr double SendEverySeconds = 30;
 constexpr int64 NewSessionAfterSeconds = 1800;
@@ -364,6 +367,10 @@ FBlaziumEventSender::FBlaziumEventSender(FOptions&& InOptions)
 
 FString FBlaziumEventSender::Record(const FString& Name, const FString& FieldsJson)
 {
+	if (Name == TEXT("session_alive"))
+	{
+		return BlaziumEvents::Bad(TEXT("session_alive is reserved for the sender"));
+	}
 	if (!BlaziumEvents::ValidName(Name))
 	{
 		return BlaziumEvents::Bad(TEXT("event names start with a-z and use a-z, 0-9, _, . and -, at most 64 characters"));
@@ -421,6 +428,8 @@ FString FBlaziumEventSender::StartSession()
 	SessionId = BlaziumEvents::NewId();
 	bSessionActive = true;
 	SessionStarted = Now();
+	SessionErrors = 0;
+	NextAlive = Running() + 60;
 	PausedAt = 0;
 	++SessionCount;
 	SaveState();
@@ -460,7 +469,12 @@ FString FBlaziumEventSender::EndSessionAt(int64 At)
 	PlayedSeconds += Seconds;
 	bSessionActive = false;
 	SaveState();
-	return Add(TEXT("session_end"), SessionEnd(Seconds, PlayedSeconds, TEXT("clean")), SessionId, At, false);
+	const TSharedRef<FJsonObject> End = SessionEnd(Seconds, PlayedSeconds, TEXT("clean"));
+	if (SessionsAgreed())
+	{
+		SetSessionDetails(End);
+	}
+	return Add(TEXT("session_end"), End, SessionId, At, false);
 }
 
 void FBlaziumEventSender::RecoverSession()
@@ -471,6 +485,10 @@ void FBlaziumEventSender::RecoverSession()
 	}
 	const FString Session = OpenSession;
 	OpenSession.Empty();
+	if (!bOpenAgreed || !SessionsAgreed())
+	{
+		return;
+	}
 	const int64 Time = Now();
 	const int64 Seen = FMath::Max(Time - MaxAge + 24 * 3600, FMath::Min(Time, OpenSeen));
 	const int64 Seconds = BlaziumEvents::Seconds(OpenStarted, OpenSeen);
@@ -511,7 +529,8 @@ void FBlaziumEventSender::Tick()
 	{
 		return;
 	}
-	if (ToDelete.Num() > 0 || (Halted.IsEmpty() && Queue.Num() > 0 && (Queue.Num() >= BlaziumEvents::SendAtEvents || Time - LastSend >= BlaziumEvents::SendEverySeconds)))
+	const bool bQueueDue = Queue.Num() > 0 && (Queue.Num() >= BlaziumEvents::SendAtEvents || Time - LastSend >= BlaziumEvents::SendEverySeconds);
+	if (ToDelete.Num() > 0 || (Halted.IsEmpty() && (bQueueDue || AliveDue())))
 	{
 		Send();
 	}
@@ -579,6 +598,16 @@ FString FBlaziumEventSender::SetPlayerGroup(const FString& Group, const FString&
 
 FString FBlaziumEventSender::SetConsent(const FString& ChoicesJson)
 {
+	return ApplyConsent(ChoicesJson, 0);
+}
+
+FString FBlaziumEventSender::SetPlaySessionConsent(bool bAllow)
+{
+	return ApplyConsent(bAllow ? TEXT("{\"usage\":true}") : TEXT("{\"usage\":false}"), PlaySessionText);
+}
+
+FString FBlaziumEventSender::ApplyConsent(const FString& ChoicesJson, int32 TextVersion)
+{
 	const FString Raw = ChoicesJson.TrimStartAndEnd();
 	TSharedPtr<FJsonObject> Choices;
 	if (Raw == TEXT("true"))
@@ -616,7 +645,18 @@ FString FBlaziumEventSender::SetConsent(const FString& ChoicesJson)
 	{
 		return BlaziumEvents::Bad(TEXT("unknown consent choice; use crashes, errors, performance and usage"));
 	}
-	if (!bDecided && Options.bRequireConsent)
+	if (Choices->HasField(TEXT("usage")))
+	{
+		bool bAllow = false;
+		Choices->TryGetBoolField(TEXT("usage"), bAllow);
+		// End under the old terms. Declining usage instead discards the entire queue.
+		if (bAllow && bSessionActive && SessionsAgreed() != (TextVersion == PlaySessionText))
+		{
+			EndSessionAt(Now());
+		}
+		ConsentText = TextVersion;
+	}
+	if (!bDecided && (Options.bRequireConsent || TextVersion == PlaySessionText))
 	{
 		// Only what the player was asked about is allowed.
 		bCrashes = bErrors = bPerformance = bUsage = false;
@@ -626,6 +666,10 @@ FString FBlaziumEventSender::SetConsent(const FString& ChoicesJson)
 		Choices->TryGetBoolField(Choice.Key, *Choice.Value);
 	}
 	bDecided = true;
+	if (!bErrors)
+	{
+		SessionErrors = 0;
+	}
 	const bool bSaved = Write(TEXT("consent.json"), ConsentJson());
 	if (!bUsage)
 	{
@@ -724,6 +768,7 @@ FString FBlaziumEventSender::Add(const FString& Name, const TSharedRef<FJsonObje
 	}
 	FEntry Entry;
 	Entry.Name = Name;
+	Entry.bAgreed = SessionsAgreed() && (bSessionActive || !InSession.IsEmpty());
 	Entry.Id = BlaziumEvents::NewId();
 	const TSharedRef<FJsonObject> Event = MakeShared<FJsonObject>();
 	Event->SetStringField(TEXT("event"), Name);
@@ -751,7 +796,7 @@ FString FBlaziumEventSender::Add(const FString& Name, const TSharedRef<FJsonObje
 	// The game cannot replace the fields above.
 	const auto Free = [&Event](const FString& Key)
 	{
-		return !Event->HasField(Key) && Key != TEXT("install_id") && Key != TEXT("device_uid");
+		return !Event->HasField(Key) && Key != TEXT("install_id") && Key != TEXT("device_uid") && Key != TEXT("sessions_agreed") && Key != TEXT("agreed_v2");
 	};
 	const int32 Room = MaxFields - Event->Values.Num();
 	TArray<TPair<FString, TSharedPtr<FJsonValue>>> Own;
@@ -791,9 +836,13 @@ FString FBlaziumEventSender::Add(const FString& Name, const TSharedRef<FJsonObje
 	{
 		return BlaziumEvents::Fail(TEXT("TOO_LARGE"), TEXT("event is larger than 4 KiB"));
 	}
-	QueueBytes += Entry.Bytes + 1;
+	if (Entry.bAgreed && Name == TEXT("error_event"))
+	{
+		++SessionErrors;
+	}
+	QueueBytes += Entry.StoredBytes();
 	const FString Answer = FString::Printf(TEXT("{\"ok\":true,\"event_id\":\"%s\",\"session_id\":\"%s\",\"queued\":true,\"queue_size\":%d}"), *Entry.Id, *Session, Queue.Num() + 1);
-	const FString Line = Entry.Json + TEXT("\n");
+	const FString Line = Entry.DiskLine();
 	Queue.Add(MoveTemp(Entry));
 	if (QueueBytes > MaxQueueBytes)
 	{
@@ -826,7 +875,7 @@ void FBlaziumEventSender::Drop(TFunctionRef<bool(const FEntry&)> Which, bool bSa
 	{
 		if (Which(Entry))
 		{
-			QueueBytes -= Entry.Bytes + 1;
+			QueueBytes -= Entry.StoredBytes();
 		}
 		else
 		{
@@ -1184,6 +1233,33 @@ FString FBlaziumEventSender::Sha256(const FString& Text)
 	return Hex;
 }
 
+bool FBlaziumEventSender::AliveDue() const
+{
+	return bSessionActive && PausedAt == 0 && SessionsAgreed() && Running() >= NextAlive;
+}
+
+FString FBlaziumEventSender::Alive() const
+{
+	const TSharedRef<FJsonObject> Event = MakeShared<FJsonObject>();
+	Event->SetStringField(TEXT("event"), TEXT("session_alive"));
+	Event->SetStringField(TEXT("session_id"), SessionId);
+	Event->SetNumberField(TEXT("client_time"), static_cast<double>(Now()));
+	SetSessionDetails(Event);
+	return BlaziumEvents::ToJson(Event);
+}
+
+void FBlaziumEventSender::SetSessionDetails(const TSharedRef<FJsonObject>& Event) const
+{
+	if (!Scene.IsEmpty())
+	{
+		Event->SetStringField(TEXT("scene"), Scene);
+	}
+	if (ErrorsAllowed())
+	{
+		Event->SetNumberField(TEXT("errors"), SessionErrors);
+	}
+}
+
 void FBlaziumEventSender::Send()
 {
 	if (!bSending)
@@ -1207,7 +1283,7 @@ void FBlaziumEventSender::SendNext()
 		});
 		return;
 	}
-	if (Queue.Num() == 0 || !Halted.IsEmpty())
+	if (!Halted.IsEmpty() || (Queue.Num() == 0 && !AliveDue()))
 	{
 		bSending = false;
 		return;
@@ -1215,6 +1291,10 @@ void FBlaziumEventSender::SendNext()
 	TArray<FString> Ids;
 	FString FirstName;
 	const FRequest Next = Request(TEXT("/public/events"), Batch(Ids, FirstName));
+	if (Ids.Num() == 0)
+	{
+		NextAlive = Running() + 60;
+	}
 	Options.Transport(Next, [Weak, Ids = MoveTemp(Ids), FirstName](const FReply& Reply)
 	{
 		if (const TSharedPtr<FBlaziumEventSender> Self = Weak.Pin())
@@ -1283,7 +1363,10 @@ void FBlaziumEventSender::OnBatch(const TArray<FString>& Ids, const FString& Fir
 				}
 			}
 		}
-		Drop(Sent);
+		if (Ids.Num() > 0)
+		{
+			Drop(Sent);
+		}
 	}
 	else if (Reply.Status == 403 && (Code == 4030 || Code == 4033))
 	{
@@ -1293,7 +1376,11 @@ void FBlaziumEventSender::OnBatch(const TArray<FString>& Ids, const FString& Fir
 	}
 	else if (Reply.Status == 400 || Reply.Status == 413)
 	{
-		if (Ids.Num() > 1)
+		if (Ids.Num() == 0)
+		{
+			Options.Warn(TEXT("The service refused session_alive."));
+		}
+		else if (Ids.Num() > 1)
 		{
 			BatchLimit = Ids.Num() / 2; // find the event that is wrong
 		}
@@ -1352,11 +1439,21 @@ FString FBlaziumEventSender::Batch(TArray<FString>& Ids, FString& FirstName) con
 	{
 		Body += TEXT(",\"debug_build\":true");
 	}
+	// A sign of life follows the queued start. Never persist or retry an old one.
+	const bool bAgreed = Queue.Num() == 0 ? AliveDue() : Queue[0].bAgreed;
+	if (bAgreed)
+	{
+		Body += TEXT(",\"sessions_agreed\":true");
+	}
 	Body += TEXT(",\"events\":[");
+	if (Queue.Num() == 0)
+	{
+		return Body + Alive() + TEXT("]}");
+	}
 	int32 Bytes = 512;
 	for (const FEntry& Entry : Queue)
 	{
-		if (Ids.Num() >= BatchLimit || (Ids.Num() > 0 && Bytes + Entry.Bytes + 1 > MaxRequestBytes))
+		if (Entry.bAgreed != bAgreed || Ids.Num() >= BatchLimit || (Ids.Num() > 0 && Bytes + Entry.Bytes + 1 > MaxRequestBytes))
 		{
 			break;
 		}
@@ -1378,7 +1475,7 @@ FString FBlaziumEventSender::Batch(TArray<FString>& Ids, FString& FirstName) con
 FString FBlaziumEventSender::ConsentJson() const
 {
 	const auto Word = [](bool bValue) { return bValue ? TEXT("true") : TEXT("false"); };
-	return FString::Printf(TEXT("{\"crashes\":%s,\"errors\":%s,\"performance\":%s,\"usage\":%s}"), Word(bCrashes), Word(bErrors), Word(bPerformance), Word(bUsage));
+	return FString::Printf(TEXT("{\"crashes\":%s,\"errors\":%s,\"performance\":%s,\"usage\":%s,\"consent_text\":%d}"), Word(bCrashes), Word(bErrors), Word(bPerformance), Word(bUsage), ConsentText);
 }
 
 void FBlaziumEventSender::Load()
@@ -1389,7 +1486,12 @@ void FBlaziumEventSender::Load()
 		Choices->TryGetBoolField(TEXT("crashes"), bCrashes);
 		Choices->TryGetBoolField(TEXT("errors"), bErrors);
 		Choices->TryGetBoolField(TEXT("performance"), bPerformance);
-		Choices->TryGetBoolField(TEXT("usage"), bUsage);
+		bUsage = false;
+		if (Choices->HasTypedField(TEXT("usage"), EJson::Boolean) && Choices->TryGetBoolField(TEXT("usage"), bUsage)
+			&& Choices->HasTypedField(TEXT("consent_text"), EJson::Number) && Choices->GetNumberField(TEXT("consent_text")) == PlaySessionText)
+		{
+			ConsentText = PlaySessionText;
+		}
 	}
 	const TSharedPtr<FJsonObject> State = BlaziumEvents::Parse(Read(TEXT("state.json")));
 	if (State.IsValid())
@@ -1407,6 +1509,7 @@ void FBlaziumEventSender::Load()
 		SessionCount = BlaziumEvents::Number(State, TEXT("session_count"));
 		PlayedSeconds = BlaziumEvents::Number(State, TEXT("played_seconds"));
 		OpenSession = BlaziumEvents::Id(State, TEXT("session_id"));
+		State->TryGetBoolField(TEXT("session_agreed"), bOpenAgreed);
 		OpenStarted = BlaziumEvents::Number(State, TEXT("session_started"));
 		OpenSeen = BlaziumEvents::Number(State, TEXT("session_seen"));
 		const TArray<TSharedPtr<FJsonValue>>* Rows = nullptr;
@@ -1429,6 +1532,11 @@ void FBlaziumEventSender::Load()
 	for (FString& Line : Lines)
 	{
 		// The last line is cut off when the game was killed while it wrote.
+		const bool bAgreed = Line.StartsWith(BlaziumEvents::AgreedPrefix, ESearchCase::CaseSensitive) && Line.EndsWith(TEXT("}"));
+		if (bAgreed)
+		{
+			Line = Line.Mid(static_cast<int32>(UE_ARRAY_COUNT(BlaziumEvents::AgreedPrefix)) - 1).LeftChop(1);
+		}
 		const TSharedPtr<FJsonObject> Fields = BlaziumEvents::Parse(Line);
 		if (BlaziumEvents::Id(Fields, TEXT("event_id")).IsEmpty() || BlaziumEvents::Number(Fields, TEXT("client_time")) < Oldest)
 		{
@@ -1437,10 +1545,17 @@ void FBlaziumEventSender::Load()
 		}
 		FEntry Entry;
 		Entry.Name = BlaziumEvents::Text(Fields, TEXT("event"));
+		// A refusal might have reached disk just before the process was killed.
+		if ((bAgreed && !UsageAllowed()) || (Entry.Name == TEXT("error_event") ? !ErrorsAllowed() : !UsageAllowed()))
+		{
+			bChanged = true;
+			continue;
+		}
+		Entry.bAgreed = bAgreed;
 		Entry.Id = BlaziumEvents::Id(Fields, TEXT("event_id"));
 		Entry.Bytes = BlaziumEvents::Utf8Length(Line);
 		Entry.Json = MoveTemp(Line);
-		QueueBytes += Entry.Bytes + 1;
+		QueueBytes += Entry.StoredBytes();
 		Queue.Add(MoveTemp(Entry));
 	}
 	if (bChanged)
@@ -1459,6 +1574,7 @@ void FBlaziumEventSender::SaveState()
 	if (bSessionActive || !OpenSession.IsEmpty())
 	{
 		State->SetStringField(TEXT("session_id"), bSessionActive ? SessionId : OpenSession);
+		State->SetBoolField(TEXT("session_agreed"), bSessionActive ? SessionsAgreed() : bOpenAgreed);
 		State->SetNumberField(TEXT("session_started"), static_cast<double>(bSessionActive ? SessionStarted : OpenStarted));
 		State->SetNumberField(TEXT("session_seen"), static_cast<double>(!bSessionActive ? OpenSeen : PausedAt > 0 ? PausedAt : Now()));
 	}
@@ -1480,6 +1596,16 @@ void FBlaziumEventSender::SaveState()
 	Write(TEXT("state.json"), BlaziumEvents::ToJson(State));
 }
 
+FString FBlaziumEventSender::FEntry::DiskLine() const
+{
+	return bAgreed ? BlaziumEvents::AgreedPrefix + Json + TEXT("}\n") : Json + TEXT("\n");
+}
+
+int32 FBlaziumEventSender::FEntry::StoredBytes() const
+{
+	return Bytes + 1 + (bAgreed ? static_cast<int32>(UE_ARRAY_COUNT(BlaziumEvents::AgreedPrefix)) : 0);
+}
+
 void FBlaziumEventSender::SaveQueue()
 {
 	if (Queue.Num() == 0)
@@ -1491,8 +1617,7 @@ void FBlaziumEventSender::SaveQueue()
 	Lines.Reserve(QueueBytes);
 	for (const FEntry& Entry : Queue)
 	{
-		Lines += Entry.Json;
-		Lines += TEXT("\n");
+		Lines += Entry.DiskLine();
 	}
 	Write(TEXT("events.jsonl"), Lines);
 }

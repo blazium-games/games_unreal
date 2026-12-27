@@ -1,6 +1,7 @@
 #include "BlaziumEventSender.h"
 
 #include "BlaziumApi.h"
+#include "BlaziumBlueprintLibrary.h"
 #include "BlaziumRemoteConfig.h"
 #include "BlaziumTestMode.h"
 #include "HAL/FileManager.h"
@@ -143,6 +144,7 @@ struct FSenderTest
 	void Event();
 	void Refused();
 	void Sessions();
+	void SessionConsent();
 	void Retries();
 	void BadEvents();
 	void FullFile();
@@ -251,9 +253,101 @@ void FSenderTest::Refused()
 	Check(Has(Sender->Record(TEXT("purchase"), TEXT("{\"currency\":\"USD\",\"amount\":499,\"item_id\":\"sword\"}")), TEXT("\"queued\":true")), TEXT("a right purchase waits"));
 }
 
+void FSenderTest::SessionConsent()
+{
+	using FNodes = UBlaziumBlueprintLibrary;
+	const FString Words = FNodes::GetPlaySessionConsentText();
+	const TCHAR* Agreed = TEXT("\"sessions_agreed\":true");
+	FSender::bWithoutLibrary = true;
+	FSender::Current = Fresh(false);
+	FNodes::StartSession();
+	Check(Has(FNodes::SetPlaySessionConsent(TEXT("older prompt"), true), TEXT("BAD_REQUEST")), TEXT("a different prompt cannot grant consent"));
+	Check(Has(FNodes::SetConsent(TEXT("{\"usage\":true,\"consent_text\":2}")), TEXT("BAD_REQUEST")), TEXT("plain consent cannot pass a text number"));
+	Check(Sent.Num() == 0 && FSender::Current->Waiting() == 0, TEXT("no choice, no events"));
+	FNodes::SetConsent(TEXT("true"));
+	FSender::Current->Record(TEXT("level_1"), TEXT("{\"sessions_agreed\":true,\"agreed_v2\":true}"));
+	const FString Legacy = BlaziumEvents::Id(BlaziumEvents::Parse(FNodes::StartSession()), TEXT("session_id"));
+	Clock += 5;
+	Check(Has(FNodes::SetPlaySessionConsent(Words, true), TEXT("\"consent_text\":2")), TEXT("the displayed prompt is saved by number"));
+	const FString AgreedId = BlaziumEvents::Id(BlaziumEvents::Parse(FNodes::StartSession()), TEXT("session_id"));
+	Check(Legacy.Len() == 32 && AgreedId.Len() == 32 && AgreedId != Legacy, TEXT("a new yes starts a different run"));
+	FNodes::SetPlaySessionConsent(Words, true);
+	FSender::Current->SetScene(TEXT("Canyon"));
+	Clock += 10;
+	FNodes::EndSession();
+	FSender::Current = Start();
+	Reply(202);
+	Reply(202);
+	FNodes::FlushEvents();
+	Check(Sent.Num() == 2 && Has(Sent[0].Body, *Legacy) && !Has(Sent[0].Body, *AgreedId) && !Has(Sent[0].Body, TEXT("sessions_agreed"))
+		&& Has(Sent[0].Body, TEXT("\"seconds\":5")) && !Has(Sent[0].Body, TEXT("agreed_v2")), TEXT("legacy events end in their own batch after a restart"));
+	Check(Sent.Num() == 2 && Has(Sent[1].Body, *AgreedId) && !Has(Sent[1].Body, *Legacy) && Has(Sent[1].Body, Agreed)
+		&& Count(Sent[1]) == 2 && Has(Sent[1].Body, TEXT("\"seconds\":10")) && Has(Sent[1].Body, TEXT("Canyon")) && !Has(Sent[1].Body, TEXT("agreed_v2")),
+		TEXT("one agreed session with duration and level, no local mark"));
+
+	FNodes::StartSession();
+	FSender::Current->SetScene(TEXT("Mountain"));
+	Reply(202);
+	FNodes::FlushEvents();
+	Uptime += 59;
+	FSender::Current->Tick();
+	Check(Sent.Num() == 3 && Has(Sent[2].Body, Agreed), TEXT("remember the choice, wait for 60 seconds"));
+	Uptime += 1;
+	Reply(503);
+	FSender::Current->Tick();
+	Check(Sent.Num() == 4 && Has(Sent[3].Body, TEXT("session_alive")) && Has(Sent[3].Body, TEXT("Mountain")) && Has(Sent[3].Body, Agreed)
+		&& !Has(Sent[3].Body, TEXT("install_id")) && !Has(Sent[3].Body, TEXT("errors")) && !FPaths::FileExists(File(TEXT("events.jsonl"))),
+		TEXT("a failed sign of life stays off disk and carries no installation or error count"));
+	Uptime += 10;
+	FSender::Current->Tick();
+	Check(Sent.Num() == 4, TEXT("a failed sign of life is not retried"));
+	FSender::Current->Pause();
+	Uptime += 60;
+	FSender::Current->Tick();
+	Check(Sent.Num() == 4, TEXT("no background heartbeat"));
+	FSender::Current->Resume();
+	FNodes::SetConsent(TEXT("{\"errors\":true}"));
+	FSender::Current->Record(TEXT("error_event"), TEXT("{\"severity\":\"error\",\"message\":\"example\"}"));
+	Reply(202);
+	Reply(202);
+	FSender::Current->Tick();
+	Check(Sent.Num() == 6 && Has(Sent[5].Body, TEXT("\"errors\":1")), TEXT("an independent error choice takes effect"));
+	FNodes::SetPlaySessionConsent(Words, false);
+	Uptime += 120;
+	FSender::Current->Tick();
+	Check(Sent.Num() == 6 && FSender::Current->GetInstallId().IsEmpty(), TEXT("a refusal stops session traffic"));
+
+	FSender::Current = Fresh();
+	FNodes::StartSession();
+	FFileHelper::SaveStringToFile(TEXT("{\"usage\":true,\"consent_text\":1}"), *File(TEXT("consent.json")));
+	FSender::Current = Start();
+	FSender::Current->StartSession();
+	Uptime += 60;
+	Reply(202);
+	FSender::Current->Tick();
+	Check(Sent.Num() == 1 && !Has(Sent[0].Body, Agreed) && !Has(Sent[0].Body, TEXT("recovered")), TEXT("an older text cannot agree to records"));
+	FSender::Current->Record(TEXT("level_1"), FString());
+	FSender::Current = Start();
+	FNodes::SetPlaySessionConsent(Words, true);
+	FNodes::StartSession();
+	Reply(202);
+	Reply(202);
+	FNodes::FlushEvents();
+	Check(Sent.Num() == 2 && !Has(Sent[0].Body, Agreed) && Has(Sent[1].Body, Agreed) && !Has(Sent[1].Body, TEXT("recovered")),
+		TEXT("a new approval never recovers an unapproved run"));
+	FSender::Current->Record(TEXT("level_1"), FString());
+	FFileHelper::SaveStringToFile(TEXT("{\"usage\":false,\"errors\":true,\"consent_text\":2}"), *File(TEXT("consent.json")));
+	FSender::Current = Start();
+	FNodes::FlushEvents();
+	Check(Sent.Num() == 0 && FSender::Current->Waiting() == 0, TEXT("a saved refusal takes priority over any interrupted queue cleanup"));
+	FSender::Current.Reset();
+	FSender::bWithoutLibrary = bWithoutLibrary;
+}
+
 void FSenderTest::Sessions()
 {
 	TSharedPtr<FSender> Sender = Fresh();
+	Sender->SetPlaySessionConsent(true);
 	Sender->StartSession();
 	Check(Has(Sender->StartSession(), TEXT("already_active")) && Sender->Waiting() == 2, TEXT("a session starts once, with boot_ok"));
 	Clock += 600;
@@ -615,6 +709,7 @@ bool FBlaziumEventSenderTest::RunTest(const FString& Parameters)
 		Run.Event();
 		Run.Refused();
 		Run.Sessions();
+		Run.SessionConsent();
 		Run.Retries();
 		Run.BadEvents();
 		Run.FullFile();

@@ -100,6 +100,12 @@ void UBlaziumSubsystem::Tick(float DeltaTime)
 	FBlaziumApi& Api = FBlaziumApi::Get();
 	if (Api.IsClientSession())
 	{
+		const UWorld* World = GetGameInstance()->GetWorld();
+		if (World != nullptr && World->GetFName() != SessionMap)
+		{
+			SessionMap = World->GetFName();
+			Api.SetPlaySessionScene(UWorld::RemovePIEPrefix(World->GetMapName()));
+		}
 		Api.RunClientCallbacks();
 	}
 	else if (Api.IsServerSession())
@@ -108,6 +114,12 @@ void UBlaziumSubsystem::Tick(float DeltaTime)
 	}
 	if (const TSharedPtr<FBlaziumEventSender> Sender = FBlaziumEventSender::Current)
 	{
+		const UWorld* World = GetGameInstance()->GetWorld();
+		if (World != nullptr && World->GetFName() != SessionMap)
+		{
+			SessionMap = World->GetFName();
+			Sender->SetScene(UWorld::RemovePIEPrefix(World->GetMapName()));
+		}
 		Sender->Tick();
 	}
 	FBlaziumRemoteConfig::Tick();

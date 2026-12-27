@@ -56,7 +56,7 @@ jobs:
           rm -rf dist
           mkdir -p dist/BlaziumGames
           cp BlaziumGames.uplugin README.md LICENSE dist/BlaziumGames/
-          cp -a Source Content docs Binaries Web dist/BlaziumGames/
+          cp -a Source Content Config docs Binaries Web dist/BlaziumGames/
           python3 - <<'PY'
           import json, os, zipfile
           from pathlib import Path
@@ -66,7 +66,7 @@ jobs:
           path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
           ver = os.environ["VER"]
           archive = Path(f"dist/BlaziumGames-{ver}.zip")
-          allow_files = {"BlaziumGames.uplugin", "README.md", "LICENSE"}
+          allow_files = {"Config/FilterPlugin.ini", "BlaziumGames.uplugin", "README.md", "LICENSE"}
           allow_dirs = ("Source/", "Content/", "docs/", "Web/")
           allowed_native = {
               "Binaries/Win64/blazium_api64.dll",
@@ -84,7 +84,7 @@ jobs:
                       raise SystemExit(f"not on allowlist: {rel}")
                   z.write(item, f"BlaziumGames/{rel}")
                   names.append(rel)
-          missing = allowed_native - set(names)
+          missing = (allowed_native | {"Config/FilterPlugin.ini"}) - set(names)
           if missing:
               raise SystemExit("missing: " + ", ".join(sorted(missing)))
           banned_names = {"session.cpp", "ipc_client.cpp", "ipc_client.hpp", "exports.cpp", "blaze.cpp", "blaze.hpp", "CMakeLists.txt"}
