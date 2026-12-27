@@ -95,6 +95,12 @@ LIBRARY = {
     "Binaries/Win64/blazium_api64.lib": "c7ec9b51d6c7d292b27861df762cc01e312d40f95872dc6d76ce208f80052b08",
     "Binaries/Linux/libblazium_api.so": "27cfdf26e9f90b171034943f656a1b3e048bfcb94fdd0215813968f8213cec8f",
 }
+
+# BuildPlugin filters out native dependencies outside Binaries/ThirdParty by default.
+rules = Path("Config/FilterPlugin.ini").read_text(encoding="utf-8").splitlines()
+if not rules or rules[0] != "[FilterPlugin]" or set(rules[1:]) != {"/" + path for path in LIBRARY}:
+    sys.exit("BuildPlugin must include exactly the verified native SDK libraries")
+
 for file, want in LIBRARY.items():
     data = Path(file).read_bytes()
     if hashlib.sha256(data).hexdigest() != want:
