@@ -1,6 +1,7 @@
 #include "BlaziumBlueprintLibrary.h"
 
 #include "BlaziumApi.h"
+#include "BlaziumEventSender.h"
 #include "BlaziumMetrics.h"
 #include "BlaziumRemoteConfig.h"
 
@@ -408,6 +409,25 @@ FString UBlaziumBlueprintLibrary::EndSession()
 FString UBlaziumBlueprintLibrary::SetConsent(const FString& ChoicesJson)
 {
 	return FBlaziumApi::Get().SetConsent(ChoicesJson);
+}
+
+FString UBlaziumBlueprintLibrary::GetPlaySessionConsentText()
+{
+	return TEXT("Send play sessions, launch health, and gameplay events with a random ID for this installation. Crash reports you send get the same ID, so a crash can be matched to its play session. If you are signed in, the game can also count your launch for its store page.");
+}
+
+FString UBlaziumBlueprintLibrary::SetPlaySessionConsent(const FString& DisplayedText, bool bAllow)
+{
+	if (!FBlaziumEventSender::bWithoutLibrary)
+	{
+		return BlaziumEvents::Fail(TEXT("NOT_SUPPORTED"), TEXT("Play session consent is available on Android, iOS and Mac."));
+	}
+	if (bAllow && !DisplayedText.Equals(GetPlaySessionConsentText(), ESearchCase::CaseSensitive))
+	{
+		return BlaziumEvents::Bad(TEXT("Show the current play session consent text first."));
+	}
+	const TSharedPtr<FBlaziumEventSender> Sender = FBlaziumEventSender::Current;
+	return Sender.IsValid() ? Sender->SetPlaySessionConsent(bAllow) : FBlaziumEventSender::NotConfigured();
 }
 
 FString UBlaziumBlueprintLibrary::FlushEvents()

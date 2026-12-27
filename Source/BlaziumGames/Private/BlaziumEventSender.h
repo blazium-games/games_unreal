@@ -7,7 +7,7 @@
 class FJsonObject;
 
 // Sends analytics events on platforms without the Blazium library: Android, iOS and macOS.
-// Same rules as the library: every event is on disk before it is sent, a failed batch is sent again,
+// Same rules as the library: events except session_alive are on disk before sending, a failed batch is sent again,
 // and a refusal deletes what waits together with the random install id. Use it from the game thread.
 class FBlaziumEventSender : public TSharedFromThis<FBlaziumEventSender>
 {
@@ -71,6 +71,8 @@ public:
 	FString SetGlobalFields(const FString& FieldsJson);
 	FString SetPlayerGroup(const FString& Group, const FString& Value);
 	FString SetConsent(const FString& ChoicesJson);
+	FString SetPlaySessionConsent(bool bAllow);
+	void SetScene(const FString& Name) { Scene = Name.Left(255); }
 	FString Flush();
 	FString ResetInstallId();
 	FString DeleteMyData();
@@ -101,8 +103,18 @@ private:
 		FString Id;
 		FString Json;
 		int32 Bytes = 0;
+		bool bAgreed = false;
+
+		FString DiskLine() const;
+		int32 StoredBytes() const;
 	};
 
+	static constexpr int32 PlaySessionText = 2;
+	FString ApplyConsent(const FString& ChoicesJson, int32 TextVersion);
+	bool SessionsAgreed() const { return bDecided && bUsage && ConsentText == PlaySessionText; }
+	bool AliveDue() const;
+	FString Alive() const;
+	void SetSessionDetails(const TSharedRef<FJsonObject>& Event) const;
 	bool UsageAllowed() const { return bUsage && (bDecided || !Options.bRequireConsent); }
 	bool ErrorsAllowed() const { return bErrors && (bDecided || !Options.bRequireConsent); }
 
@@ -146,6 +158,7 @@ private:
 	FOptions Options;
 	FString Dir;
 
+	int32 ConsentText = 0;
 	bool bDecided = false;
 	bool bCrashes = true;
 	bool bErrors = true;
@@ -158,6 +171,10 @@ private:
 	bool bSessionWanted = false; // starts when the player agrees
 	bool bBooted = false;
 	int64 SessionStarted = 0;
+	int32 SessionErrors = 0;
+	double NextAlive = 0;
+	FString Scene;
+	bool bOpenAgreed = false;
 	int64 PausedAt = 0;
 	int64 SessionCount = 0;
 	int64 PlayedSeconds = 0;

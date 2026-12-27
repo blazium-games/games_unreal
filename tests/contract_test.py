@@ -382,4 +382,18 @@ form = Path("Source/BlaziumGames/Private/BlaziumBugForm.cpp").read_text(encoding
 if form.count("engine, operating system and its version, window size, language, last log lines") != 2:
     print("the bug report form does not name the operating system and its version")
     sys.exit(1)
+# Text 2 is shared with the approved usage prompt in the engine and Defold.
+usage = (
+    "Send play sessions, launch health, and gameplay events with a random ID for this installation. "
+    "Crash reports you send get the same ID, so a crash can be matched to its play session. "
+    "If you are signed in, the game can also count your launch for its store page."
+)
+if f'return TEXT("{usage}");' not in bp_cpp:
+    sys.exit("the Blueprint usage prompt must return the approved text 2")
+for node in ("GetPlaySessionConsentText", "SetPlaySessionConsent"):
+    if not re.search(rf"UFUNCTION\(Blueprint(?:Pure|Callable),[^\n]*\)\s*static FString {node}\(", bp):
+        sys.exit(f"missing Blueprint consent node {node}")
+sender_header = Path("Source/BlaziumGames/Private/BlaziumEventSender.h").read_text(encoding="utf-8")
+if "PlaySessionText = 2;" not in sender_header:
+    sys.exit("the approved play session text is version 2")
 print("unreal contract ok")
