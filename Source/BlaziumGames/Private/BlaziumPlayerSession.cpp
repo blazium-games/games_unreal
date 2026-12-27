@@ -641,6 +641,11 @@ void UBlaziumPlayerSession::SetState(EBlaziumSignInState Next)
 
 void UBlaziumPlayerSession::Http(const FString& Verb, const FString& Url, const FString& Body, const FString& Bearer, float TimeoutSeconds, TFunction<void(int32, const FString&)> Done, const TMap<FString, FString>& Headers)
 {
+	if (TestHttp)
+	{
+		TestHttp(Url, Body, Done);
+		return;
+	}
 	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Request = FHttpModule::Get().CreateRequest();
 	Request->SetURL(Url);
 	Request->SetVerb(Verb);
@@ -1060,7 +1065,8 @@ void UBlaziumPlayerSession::GetToken(const FString& Audience, TFunction<void(boo
 					return;
 				}
 				const int32 ExpiresIn = FCString::Atoi(*FBlaziumSessionRules::JsonField(Body, TEXT("expires_in")));
-				if (Again->Epoch == AskedAt)
+				// A dedicated server accepts a "server" token once, so that one is never kept.
+				if (Again->Epoch == AskedAt && Want != TEXT("server"))
 				{
 					FCachedToken Entry;
 					Entry.Token = Token;
