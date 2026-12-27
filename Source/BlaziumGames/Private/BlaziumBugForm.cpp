@@ -2,6 +2,7 @@
 
 #include "BlaziumApi.h"
 #include "BlaziumBugAnswer.h"
+#include "BlaziumLogText.h"
 #include "BlaziumGamesSettings.h"
 #include "BlaziumSubsystem.h"
 #include "Brushes/SlateColorBrush.h"
@@ -107,42 +108,6 @@ FBlaziumBugResult BlaziumBugAnswer::Read(const FString& Reply, bool bWithPicture
 		Result.Error = Result.Code;
 	}
 	return Result;
-}
-
-FString BlaziumBugAnswer::LogEnd(const FString& Path, int32 Limit, const FString& Home)
-{
-	const TUniquePtr<FArchive> File(IFileManager::Get().CreateFileReader(*Path, FILEREAD_AllowWrite | FILEREAD_Silent));
-	if (!File)
-	{
-		return FString();
-	}
-	const int64 Size = File->TotalSize();
-	const int64 Start = FMath::Max<int64>(0, Size - Limit);
-	TArray<uint8> Bytes;
-	Bytes.SetNumZeroed(static_cast<int32>(Size - Start));
-	File->Seek(Start);
-	File->Serialize(Bytes.GetData(), Bytes.Num());
-	if (File->IsError())
-	{
-		return FString();
-	}
-	int32 From = 0;
-	if (Start > 0)
-	{
-		// Not from the middle of a line.
-		const int32 Line = Bytes.IndexOfByKey(static_cast<uint8>('\n'));
-		From = Line + 1;
-	}
-	const FUTF8ToTCHAR Text(reinterpret_cast<const ANSICHAR*>(Bytes.GetData() + From), Bytes.Num() - From);
-	FString Out = FString::ConstructFromPtrSize(Text.Get(), Text.Length());
-	FString Slashes = Home.Replace(TEXT("\\"), TEXT("/"));
-	Slashes.RemoveFromEnd(TEXT("/"));
-	if (Slashes.Len() > 3)
-	{
-		Out.ReplaceInline(*Slashes, TEXT("~"));
-		Out.ReplaceInline(*Slashes.Replace(TEXT("/"), TEXT("\\")), TEXT("~"));
-	}
-	return Out;
 }
 
 // ---- the window ----------------------------------------------------------------------------------------
@@ -715,7 +680,7 @@ FString UBlaziumBugForm::Details() const
 	{
 		GLog->Flush();
 	}
-	const FString Log = BlaziumBugAnswer::LogEnd(FPlatformOutputDevices::GetAbsoluteLogFilename(), LogTail, FPlatformProcess::UserHomeDir());
+	const FString Log = BlaziumLogText::End(FPlatformOutputDevices::GetAbsoluteLogFilename(), BlaziumLogText::GameStart(), LogTail, FPlatformProcess::UserHomeDir(), BlaziumLogText::Names());
 	return Log.IsEmpty() ? Text : Text + TEXT("\n") + Log;
 }
 

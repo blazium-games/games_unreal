@@ -31,13 +31,6 @@ bool FBlaziumBugFormTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("no note from the game"), BlaziumBugAnswer::DetailsLabel(Options).ToString().Contains(TEXT("note from the game")));
 	Options.ExtraDetails = TEXT("level: 3");
 	TestTrue(TEXT("a note from the game"), BlaziumBugAnswer::DetailsLabel(Options).ToString().EndsWith(TEXT("last log lines, and a note from the game)")));
-
-	const FString Path = FPaths::CreateTempFilename(*FPaths::ProjectSavedDir(), TEXT("BlaziumLog"), TEXT(".log"));
-	TestTrue(TEXT("saved"), FFileHelper::SaveStringToFile(TEXT("first line\nopened C:\\Homes\\ann\\save.dat\nand C:/Homes/ann/x"), *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM));
-	TestEqual(TEXT("whole log"), BlaziumBugAnswer::LogEnd(Path, 1000, TEXT("C:/Homes/ann/")), FString(TEXT("first line\nopened ~\\save.dat\nand ~/x")));
-	TestEqual(TEXT("the end of it, from the start of a line"), BlaziumBugAnswer::LogEnd(Path, 30, TEXT("C:/Homes/ann/")), FString(TEXT("and ~/x")));
-	IFileManager::Get().Delete(*Path);
-	TestEqual(TEXT("no file"), BlaziumBugAnswer::LogEnd(Path, 1000, FString()), FString());
 	return true;
 }
 
