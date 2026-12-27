@@ -167,7 +167,8 @@ public:
 	FBlaziumSignInChanged OnChanged;
 
 	// The short-lived token a service wants ("sapi", "lobby", "server" or "events"). Renews the session first when it
-	// is due and reuses a token until a minute before it ends. Never hands out the session itself.
+	// is due and reuses a token until a minute before it ends. A "server" token is new each time, because a dedicated
+	// server accepts it once. Never hands out the session itself.
 	// C++ only. A token is a secret: do not log it or save it.
 	void GetToken(const FString& Audience, TFunction<void(bool bOk, const FString& Token, const FString& Code)> Done);
 
@@ -220,6 +221,10 @@ public:
 	TFunction<int64()> Clock;
 
 private:
+	friend class FBlaziumServerTokenTest;
+	// A test sets it to answer instead of the network.
+	TFunction<void(const FString& Url, const FString& Body, TFunction<void(int32, const FString&)> Done)> TestHttp;
+
 	struct FCachedToken
 	{
 		FString Token;
