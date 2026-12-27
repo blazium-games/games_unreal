@@ -293,6 +293,8 @@ expected = {
     "SetPlayerGroup": ("Call", "analytics.setPlayerGroup"),
     "StartSession": ("Call", "analytics.startSession"),
     "EndSession": ("Call", "analytics.endSession"),
+    "SetUsageFromWindowV2": ("Call", "analytics.setConsentFromWindow"),
+    "SetPlayScene": ("Call", "analytics.setScene"),
     "SetConsent": ("Call", "analytics.setConsent"),
     "FlushEvents": ("Call", "analytics.flush"),
     "ResetInstallId": ("Call", "analytics.resetInstallId"),
