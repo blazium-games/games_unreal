@@ -88,6 +88,7 @@ SYMBOLS = [
     "BlaziumAPI_RemoteConfig",
     "BlaziumAPI_SetConsentForText",
     "BlaziumAPI_SetScene",
+    "BlaziumAPI_SetUserDir",
 ]
 
 # The player library from the sdk-v2.4.11 release of games_sdk. Copy new files from a release after
@@ -127,8 +128,7 @@ if header.is_file():
     found = re.findall(r"S_CALLTYPE\s+([A-Za-z0-9_]+)\s*\(", header.read_text(encoding="utf-8"))
     # The callback setters are for hosts that cannot poll; the plugin polls with RunCallbacks.
     found = [name for name in found if name not in ("BlaziumAPI_SetConnectionCallback", "BlaziumAPI_SetUserChangedCallback")]
-    # SetUserDir is for launcher screenshot handling, independent of session consent.
-    if found != SYMBOLS + ["BlaziumAPI_SetUserDir"]:
+    if found != SYMBOLS:
         print("flat header exports differ from the contract list")
         print("header: " + ", ".join(found))
         sys.exit(1)
