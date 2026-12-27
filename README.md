@@ -18,7 +18,7 @@ Put `game.blaze` beside the game executable. This plugin does not read or write 
 
 `UBlaziumSubsystem` ticks `RunCallbacks` while a client or dedicated-server session is open. Do not also call it every frame yourself. Blueprint nodes are in the Blazium category. Do not call client init and dedicated-server init in the same process.
 
-`ReportBug` sends the in-game report. An empty build id and an empty screenshot path omit those parts. A screenshot must be a PNG, JPEG or WebP of up to 32 MiB, or 2 MiB in the browser, where it is sent to the play page. If it cannot be read or sent, the report goes without it and the returned JSON has `screenshot_missing` with the reason. The launcher also checks that the path belongs to the game. This plugin does not proxy a Discord activity.
+`ReportBug` sends the in-game report. An empty build id and an empty screenshot path omit those parts. A screenshot must be a PNG, JPEG or WebP of up to 32 MiB, or 2 MiB in the browser, where it is sent to the play page. If it cannot be read or sent, the report goes without it and the returned JSON has `screenshot_missing` with the reason. The launcher checks where the picture is. Launchers newer than 0.2.70 take it from the temporary folder or from the `Saved` folder of a Shipping build. The plugin tells them where that folder is. This plugin does not proxy a Discord activity.
 
 A push to `master` publishes `BlaziumGames-<version>.zip`. A `templates-*` tag is the engine host, not this library.
 

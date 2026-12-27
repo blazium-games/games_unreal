@@ -135,6 +135,7 @@ private:
 	FString ChoosePlaySessions(bool bAllow);
 	void SetPlaySessionScene(const FString& Scene);
 	bool StartAutomaticSession();
+	void EndAutomaticSession();
 	bool HasPlaySessionApi();
 
 	FBlaziumApi() = default;

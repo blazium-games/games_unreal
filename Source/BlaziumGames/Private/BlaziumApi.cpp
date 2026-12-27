@@ -117,6 +117,7 @@ struct FBlaziumApi::FNative
 	typedef const char* (BLAZIUM_CALL* ConsentTextFn)(const char* Choices, int32 Text);
 	ConsentTextFn BlaziumAPI_SetConsentForText = nullptr;
 	CStrArgFn BlaziumAPI_SetScene = nullptr;
+	CStrArgFn BlaziumAPI_SetUserDir = nullptr;
 	bool bWarnedAboutSessions = false;
 	bool bAutomaticSessionRequested = false;
 	CStrFn BlaziumAPI_FlushEvents = nullptr;
@@ -304,6 +305,7 @@ bool FBlaziumApi::EnsureLoaded()
 	BindExport(Dll, TEXT("BlaziumAPI_SetConsent"), Native->BlaziumAPI_SetConsent);
 	BindExport(Dll, TEXT("BlaziumAPI_SetConsentForText"), Native->BlaziumAPI_SetConsentForText);
 	BindExport(Dll, TEXT("BlaziumAPI_SetScene"), Native->BlaziumAPI_SetScene);
+	BindExport(Dll, TEXT("BlaziumAPI_SetUserDir"), Native->BlaziumAPI_SetUserDir);
 	BindExport(Dll, TEXT("BlaziumAPI_FlushEvents"), Native->BlaziumAPI_FlushEvents);
 	BindExport(Dll, TEXT("BlaziumAPI_ResetInstallId"), Native->BlaziumAPI_ResetInstallId);
 	BindExport(Dll, TEXT("BlaziumAPI_DeleteMyData"), Native->BlaziumAPI_DeleteMyData);
@@ -362,6 +364,12 @@ EBlaziumInitResult FBlaziumApi::InitClient(FString& OutError)
 	if (Result == static_cast<int>(EBlaziumInitResult::OK))
 	{
 		Mode = EMode::Client;
+		if (Native->BlaziumAPI_SetUserDir)
+		{
+			// The launcher takes the picture of a bug report only from here or from the temporary folder.
+			const FUtf8Arg SavedDir(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()));
+			Native->BlaziumAPI_SetUserDir(SavedDir.Get());
+		}
 	}
 	if (Result < 0 || Result > static_cast<int>(EBlaziumInitResult::NotOwned))
 	{
@@ -1556,6 +1564,19 @@ bool FBlaziumApi::StartAutomaticSession()
 	return bAccepted;
 }
 
+void FBlaziumApi::EndAutomaticSession()
+{
+#if !BLAZIUM_WEB
+	// An explicit End Session already closed the native run. A second end at
+	// teardown would extend its recorded duration to the time of shutdown.
+	if (!FBlaziumEventSender::bWithoutLibrary && Native && !Native->bAutomaticSessionRequested)
+	{
+		return;
+	}
+#endif
+	EndSession();
+}
+
 FString FBlaziumApi::StartSession()
 {
 #if BLAZIUM_WEB
@@ -1818,8 +1839,18 @@ bool FBlaziumNativePlaySessionTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Declining never starts a session"), StartCalls, 0);
 	Api.ChoosePlaySessions(true);
 	TestEqual(TEXT("An answer after the first tick starts the automatic session"), StartCalls, 1);
-	Library.BlaziumAPI_EndSession = []() -> const char* { return "{\"ok\":true}"; };
+	static int32 EndCalls;
+	EndCalls = 0;
+	Library.BlaziumAPI_EndSession = []() -> const char* {
+		++EndCalls;
+		return "{\"ok\":true}";
+	};
 	Api.EndSession();
+	Api.EndAutomaticSession();
+	TestEqual(TEXT("Teardown does not repeat an explicit end"), EndCalls, 1);
+	Library.bAutomaticSessionRequested = true;
+	Api.EndAutomaticSession();
+	TestEqual(TEXT("Teardown ends an automatic run"), EndCalls, 2);
 	Api.ChoosePlaySessions(true);
 	TestEqual(TEXT("Explicitly ended sessions stay ended"), StartCalls, 1);
 	Api.SetPlaySessionScene(FString());
