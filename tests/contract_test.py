@@ -416,4 +416,12 @@ if not ("DisplayedText.Equals(GetPlaySessionConsentText(), ESearchCase::CaseSens
     sys.exit("browser consent must forward the exact versioned choice, including a refusal")
 if "FBlaziumApi::Get().SetPlaySessionScene(Scene);" not in bp_cpp or "FBlaziumWebSessions::SetPlayScene(Scene);" not in api:
     sys.exit("the scene node must reach the browser adapter")
+# Validate arguments as well as route names. Missing ready defaults to true on the web.
+for method, field, value in (("SendChat", "message", "Text"), ("Kick", "peer_id", "PeerId")):
+    body = api.split("FBlaziumApi::" + method + "(", 1)[1].split("\n}", 1)[0]
+    if f'\\"{field}\\"' not in body or f"EscapeJson({value})" not in body:
+        sys.exit(f"{method} must send the escaped {field} value")
+ready = api.split("FBlaziumApi::SetReady(", 1)[1].split("\n}", 1)[0]
+if not all(value in ready for value in ("bReady ?", r'\"ready\":true', r'\"ready\":false')):
+    sys.exit("SetReady must preserve both boolean values")
 print("unreal contract ok")

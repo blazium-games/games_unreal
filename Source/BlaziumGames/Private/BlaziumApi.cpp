@@ -1299,19 +1299,17 @@ FString FBlaziumApi::StartGame()
 
 FString FBlaziumApi::SetReady(bool bReady)
 {
-	(void)bReady;
-	return FBlaziumWebBackend::Get().Dispatch(TEXT("SetReady"), TEXT("{}"));
+	return FBlaziumWebBackend::Get().Dispatch(TEXT("SetReady"), bReady ? TEXT("{\"ready\":true}") : TEXT("{\"ready\":false}"));
 }
 
 FString FBlaziumApi::Kick(const FString& PeerId)
 {
-	(void)PeerId;
-	return FBlaziumWebBackend::Get().Dispatch(TEXT("Kick"), TEXT("{}"));
+	return FBlaziumWebBackend::Get().Dispatch(TEXT("Kick"), FString(TEXT("{\"peer_id\":\"")) + FBlaziumWebBackend::EscapeJson(PeerId) + TEXT("\"}"));
 }
 
 FString FBlaziumApi::SendChat(const FString& Text)
 {
-	return FBlaziumWebBackend::Get().Dispatch(TEXT("SendChat"), FString(TEXT("{\"text\":\"")) + FBlaziumWebBackend::EscapeJson(Text) + TEXT("\"}"));
+	return FBlaziumWebBackend::Get().Dispatch(TEXT("SendChat"), FString(TEXT("{\"message\":\"")) + FBlaziumWebBackend::EscapeJson(Text) + TEXT("\"}"));
 }
 
 FString FBlaziumApi::GetLobbyData()

@@ -170,7 +170,16 @@ FString FBlaziumWebBackend::EscapeJson(const FString& Value)
 		case TEXT('"'): Out += TEXT("\\\""); break;
 		case TEXT('\n'): Out += TEXT("\\n"); break;
 		case TEXT('\r'): Out += TEXT("\\r"); break;
-		default: Out.AppendChar(C); break;
+		default:
+			if (static_cast<uint32>(C) < 0x20)
+			{
+				Out += FString::Printf(TEXT("\\u%04x"), static_cast<uint32>(C));
+			}
+			else
+			{
+				Out.AppendChar(C);
+			}
+			break;
 		}
 	}
 	return Out;
