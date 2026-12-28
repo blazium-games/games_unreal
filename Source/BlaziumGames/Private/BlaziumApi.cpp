@@ -1,6 +1,7 @@
 #include "BlaziumApi.h"
 
 #include "BlaziumEventSender.h"
+#include "BlaziumLogText.h"
 #include "BlaziumMetricSender.h"
 #include "BlaziumPlayerSession.h"
 #include "BlaziumScreenshot.h"
@@ -652,7 +653,7 @@ FString FBlaziumApi::ReportBug(const FString& Message, const FString& ClientVers
 #if BLAZIUM_WEB
 	const FString Picture = BlaziumScreenshot::Check(ScreenshotPath, 2 * 1024 * 1024, true, Missing);
 	const FString Reply = WebCall(TEXT("ReportBug"), FString::Printf(TEXT("{\"message\":\"%s\",\"client_version\":\"%s\",\"os\":\"%s\",\"arch\":\"%s\",\"log\":\"%s\",\"build_id\":\"%s\"%s}"),
-		*FBlaziumWebBackend::EscapeJson(Message), *FBlaziumWebBackend::EscapeJson(ClientVersion), *FBlaziumWebBackend::EscapeJson(OsName), *FBlaziumWebBackend::EscapeJson(Arch), *FBlaziumWebBackend::EscapeJson(LogText), *FBlaziumWebBackend::EscapeJson(BuildId),
+		*FBlaziumWebBackend::EscapeJson(Message), *FBlaziumWebBackend::EscapeJson(ClientVersion), *FBlaziumWebBackend::EscapeJson(OsName), *FBlaziumWebBackend::EscapeJson(Arch), *FBlaziumWebBackend::EscapeJson(BlaziumLogText::CleanNames(LogText)), *FBlaziumWebBackend::EscapeJson(BuildId),
 		Picture.IsEmpty() ? TEXT("") : *(TEXT(",\"screenshot\":\"") + Picture + TEXT("\""))));
 	return BlaziumScreenshot::Note(Reply, Missing);
 #else
@@ -664,7 +665,7 @@ FString FBlaziumApi::ReportBug(const FString& Message, const FString& ClientVers
 	const FUtf8Arg VersionUtf8(ClientVersion);
 	const FUtf8Arg OsUtf8(OsName);
 	const FUtf8Arg ArchUtf8(Arch);
-	const FUtf8Arg LogUtf8(LogText);
+	const FUtf8Arg LogUtf8(BlaziumLogText::CleanNames(LogText));
 	const FUtf8Arg BuildUtf8(BuildId);
 	const FUtf8Arg ShotUtf8(BlaziumScreenshot::Check(ScreenshotPath, 32 * 1024 * 1024, false, Missing));
 	return BlaziumScreenshot::Note(CopyUtf8(Native->BlaziumAPI_ReportInGameBug(MessageUtf8.Get(), VersionUtf8.Get(), OsUtf8.Get(), ArchUtf8.Get(), LogUtf8.Get(), BuildUtf8.Get(), ShotUtf8.Get())), Missing);
@@ -1759,7 +1760,7 @@ FString FBlaziumApi::SaveBugReport(const FString& Message, const FString& Client
 	const FUtf8Arg VersionUtf8(ClientVersion);
 	const FUtf8Arg OsUtf8(OsName);
 	const FUtf8Arg ArchUtf8(Arch);
-	const FUtf8Arg LogUtf8(LogText);
+	const FUtf8Arg LogUtf8(BlaziumLogText::CleanNames(LogText));
 	const FUtf8Arg BuildUtf8(BuildId);
 	const FUtf8Arg ShotUtf8(BlaziumScreenshot::Check(ScreenshotPath, 2 * 1024 * 1024, false, Missing));
 	return BlaziumScreenshot::Note(CopyUtf8(Native->BlaziumAPI_SaveBugReport(MessageUtf8.Get(), VersionUtf8.Get(), OsUtf8.Get(), ArchUtf8.Get(), LogUtf8.Get(), BuildUtf8.Get(), ShotUtf8.Get())), Missing);
