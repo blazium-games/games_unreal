@@ -45,3 +45,9 @@ jobs:
           if failed:
               sys.exit(1)
           PY
+      # The release refuses these too. Found here, a request shows it before the merge.
+      - name: No drive or user folder in the files of the ZIP
+        run: |
+          if grep -rnF -e 'C:\Users' -e 'C:/Users/' -e 'D:\' -e 'D:/' -e '/Users/' README.md BlaziumGames.uplugin Source Content Config docs Web; then
+            exit 1
+          fi

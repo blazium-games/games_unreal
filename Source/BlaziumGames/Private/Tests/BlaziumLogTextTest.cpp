@@ -113,17 +113,17 @@ bool FBlaziumLogTextTest::RunTest(const FString& Parameters)
 		{ TEXT("marigolds grow, Marigold_2 too"), TEXT("marigolds grow, ..._2 too") },
 		{ TEXT("/root/Main user://logs/game.log localhost"), TEXT("/root/Main user://logs/game.log localhost") },
 		{ TEXT("al sent x to Al, also AL and pal"), TEXT("... sent x to Al, also AL and pal") },
-		{ TEXT("open D:\\Profiles\\Mari Gold\\save.dat"), TEXT("open ...\\save.dat") },
-		{ TEXT("open d:/profiles/mari gold/save.dat"), TEXT("open .../save.dat") },
-		{ TEXT("{\"p\":\"D:\\\\Profiles\\\\Mari Gold\\\\x\"}"), TEXT("{\"p\":\"...\\\\x\"}") },
-		{ TEXT("D:/Profiles/Marigolden/x"), TEXT("D:/Profiles/Marigolden/x") },
+		{ TEXT("open E:\\Profiles\\Mari Gold\\save.dat"), TEXT("open ...\\save.dat") },
+		{ TEXT("open e:/profiles/mari gold/save.dat"), TEXT("open .../save.dat") },
+		{ TEXT("{\"p\":\"E:\\\\Profiles\\\\Mari Gold\\\\x\"}"), TEXT("{\"p\":\"...\\\\x\"}") },
+		{ TEXT("E:/Profiles/Marigolden/x"), TEXT("E:/Profiles/Marigolden/x") },
 		{ TEXT("Mari Gold is here"), TEXT("... is here") },
 		{ TEXT("game --password hunter2 --level 3"), TEXT("game --password ... --level 3") },
 		{ TEXT("cpu: 9, userId: 5, door 3"), TEXT("cpu: 9, userId: 5, door 3") },
 	};
 	for (const TCHAR* const* const Line : Own)
 	{
-		const FString Cleaned = BlaziumLogText::CleanNames(Line[0], TEXT("D:\\Profiles\\Mari Gold"), { TEXT("Marigold"), TEXT("al"), TEXT("x"), TEXT("MARI-DESKTOP"), TEXT("root"), TEXT("user"), TEXT("localhost"), FString() });
+		const FString Cleaned = BlaziumLogText::CleanNames(Line[0], TEXT("E:\\Profiles\\Mari Gold"), { TEXT("Marigold"), TEXT("al"), TEXT("x"), TEXT("MARI-DESKTOP"), TEXT("root"), TEXT("user"), TEXT("localhost"), FString() });
 		TestTrue(FString(TEXT("a log of the game: ")) + Line[0] + TEXT(" became ") + Cleaned, Cleaned.Equals(Line[1], ESearchCase::CaseSensitive));
 	}
 	TestTrue(TEXT("a home folder below the root"), BlaziumLogText::CleanNames(TEXT("no file /root/a"), TEXT("/root"), {}) == TEXT("no file /root/a"));
