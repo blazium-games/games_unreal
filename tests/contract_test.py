@@ -174,6 +174,12 @@ for banned in ("steam_token", "GetSteamId", "GetSteamExpires", "SignInWithSteamT
     if banned in sapi_cpp:
         print("Scripted API client must not read login material: " + banned)
         sys.exit(1)
+if (
+    "FBlaziumSapiRules::MayRetry(Status, OriginalStatus)" not in sapi_cpp
+    or '(Status == 504 && OriginalStatus == TEXT("503"))' not in sapi_cpp
+):
+    print("Scripted API may repeat a 504 only when it stands for a 503")
+    sys.exit(1)
 if "Idempotency-Key" not in sapi_cpp or "ForgetTokens" not in sapi_cpp:
     print("Scripted API client must keep one Idempotency-Key and refresh the token once after a 401")
     sys.exit(1)
