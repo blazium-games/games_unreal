@@ -174,6 +174,12 @@ for banned in ("steam_token", "GetSteamId", "GetSteamExpires", "SignInWithSteamT
     if banned in sapi_cpp:
         print("Scripted API client must not read login material: " + banned)
         sys.exit(1)
+if (
+    "FBlaziumSapiRules::MayRetry(Status, OriginalStatus)" not in sapi_cpp
+    or '(Status == 504 && OriginalStatus == TEXT("503"))' not in sapi_cpp
+):
+    print("Scripted API may repeat a 504 only when it stands for a 503")
+    sys.exit(1)
 if "Idempotency-Key" not in sapi_cpp or "ForgetTokens" not in sapi_cpp:
     print("Scripted API client must keep one Idempotency-Key and refresh the token once after a 401")
     sys.exit(1)
@@ -416,4 +422,7 @@ if not ("DisplayedText.Equals(GetPlaySessionConsentText(), ESearchCase::CaseSens
     sys.exit("browser consent must forward the exact versioned choice, including a refusal")
 if "FBlaziumApi::Get().SetPlaySessionScene(Scene);" not in bp_cpp or "FBlaziumWebSessions::SetPlayScene(Scene);" not in api:
     sys.exit("the scene node must reach the browser adapter")
+# The lobby server refuses a type that is not the one set for the game, so an example passes an empty text.
+if re.search(r'CreateLobby\(TEXT\("[^"]', Path("README.md").read_text(encoding="utf-8")):
+    sys.exit("README.md creates a lobby with a type of its own")
 print("unreal contract ok")

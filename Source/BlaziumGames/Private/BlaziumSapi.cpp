@@ -60,6 +60,11 @@ FString FBlaziumSapiRules::BuildUrl(const FString& BaseUrl, const FString& GameU
 	return Url;
 }
 
+bool FBlaziumSapiRules::MayRetry(int32 Status, const FString& OriginalStatus)
+{
+	return Status == 429 || Status == 503 || (Status == 504 && OriginalStatus == TEXT("503"));
+}
+
 float FBlaziumSapiRules::RetryDelay(int32 Attempt, const FString& RetryAfter)
 {
 	float Wait = FCString::Atof(*RetryAfter);
@@ -369,7 +374,8 @@ void UBlaziumSapi::OnResponse(FHttpRequestPtr Request, FHttpResponsePtr Response
 		Send();
 		return;
 	}
-	const bool bRetryable = Status == 0 || Status == 429 || Status == 503;
+	const FString OriginalStatus = (bConnected && Response.IsValid()) ? Response->GetHeader(TEXT("x-do-orig-status")) : FString();
+	const bool bRetryable = Status == 0 || FBlaziumSapiRules::MayRetry(Status, OriginalStatus);
 	if (bRetryable && Attempt < FBlaziumSapiRules::MaxRetries)
 	{
 		const FString RetryAfter = (bConnected && Response.IsValid()) ? Response->GetHeader(TEXT("Retry-After")) : FString();

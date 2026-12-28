@@ -19,4 +19,9 @@ namespace BlaziumLogText
 	FString End(const FString& Path, int64 From, int32 Limit, const FString& Home, const TArray<FString>& Names);
 
 	FString Clean(const FString& Text, const FString& Home, const TArray<FString>& Names);
+
+	// For a log that the game itself hands over: only the names of the user and the computer, the home folder, and the
+	// values of start options. Every line stays, and so do ordinary words.
+	FString CleanNames(const FString& Text, const FString& Home, const TArray<FString>& Names);
+	FString CleanNames(const FString& Text);
 }

@@ -18,6 +18,9 @@ struct BLAZIUMGAMES_API FBlaziumSapiRules
 	// Empty when the method is not allowed. Otherwise the upper-case method.
 	static FString NormalizeMethod(const FString& Method);
 	static FString BuildUrl(const FString& BaseUrl, const FString& GameUid, const FString& Logic, const FString& Method, const FString& Body);
+	// True after a 429, a 503, or a 504 that our host sent in place of the service's 503, which it names in
+	// the x-do-orig-status header. Any other 504 can come after the script changed something.
+	static bool MayRetry(int32 Status, const FString& OriginalStatus);
 	// Seconds before the next try: the Retry-After header when set, else 0.5, 1, 2 ... capped at 8.
 	static float RetryDelay(int32 Attempt, const FString& RetryAfter);
 	// Reads "key": "value" of the error envelope. Empty when there is none.
@@ -26,7 +29,7 @@ struct BLAZIUMGAMES_API FBlaziumSapiRules
 
 // Calls this game's Scripted API at https://sapi.blazium.online/v1/{game_uid}/{logic}.
 // The call asks the host for a short-lived token for this game (RequestToken "sapi"); the login token
-// is never read. A 429 or 503 is retried with the same Idempotency-Key, and a 401 asks for a fresh
+// is never read. A 429 or 503 (see MayRetry) is retried with the same Idempotency-Key, and a 401 asks for a fresh
 // token once. Logic marked auth = anonymous can pass bAnonymous to skip the token.
 UCLASS()
 class BLAZIUMGAMES_API UBlaziumSapi : public UBlueprintAsyncActionBase

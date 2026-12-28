@@ -18,7 +18,7 @@ Put `game.blaze` beside the game executable. This plugin does not read or write 
 
 `UBlaziumSubsystem` ticks `RunCallbacks` while a client or dedicated-server session is open. Do not also call it every frame yourself. Blueprint nodes are in the Blazium category. Do not call client init and dedicated-server init in the same process.
 
-`ReportBug` sends the in-game report. An empty build id and an empty screenshot path omit those parts. A screenshot must be a PNG, JPEG or WebP of up to 32 MiB, or 2 MiB in the browser, where it is sent to the play page. If it cannot be read or sent, the report goes without it and the returned JSON has `screenshot_missing` with the reason. The launcher checks where the picture is. Launchers newer than 0.2.70 take it from the temporary folder or from the `Saved` folder of a Shipping build. The plugin tells them where that folder is. This plugin does not proxy a Discord activity.
+`ReportBug` sends the in-game report. An empty build id and an empty screenshot path omit those parts. From the log text that you pass, the plugin removes the names of the user and the computer, the user's home folder, and the values of start options such as `-password` before it sends or stores it. Only whole words are removed. A name of two letters is removed only in the same capitals, and a name of one letter stays. So do `root`, `user` and `localhost`. Leave other personal data out of the text yourself. A screenshot must be a PNG, JPEG or WebP of up to 32 MiB, or 2 MiB in the browser, where it is sent to the play page. If it cannot be read or sent, the report goes without it and the returned JSON has `screenshot_missing` with the reason. The launcher checks where the picture is. Launchers newer than 0.2.70 take it from the temporary folder or from the `Saved` folder of a Shipping build. The plugin tells them where that folder is. This plugin does not proxy a Discord activity.
 
 A push to `master` publishes `BlaziumGames-<version>.zip`. A `templates-*` tag is the engine host, not this library.
 
@@ -52,10 +52,10 @@ const FString Game = FBlaziumApi::Get().GetGameUid();
 FBlaziumApi::Get().ShutdownClient();
 ```
 
-Lobby, ICE, Steam ticket, and bug report return the JSON string the library returns. The plugin copies that string into an `FString` before it returns.
+Lobby, ICE, Steam ticket, and bug report return the JSON string the library returns. The plugin copies that string into an `FString` before it returns. For `CreateLobby`, an empty text uses the lobby type that is set for your game. `relay` or `scripted` is accepted only when it is that type, and the lobby server refuses every other text.
 
 ```cpp
-const FString Lobby = FBlaziumApi::Get().CreateLobby(TEXT("public"));
+const FString Lobby = FBlaziumApi::Get().CreateLobby(FString());
 const FString Ticket = FBlaziumApi::Get().SignInWithSteamTicket(HexTicket);
 const FString Bug = FBlaziumApi::Get().ReportBug(TEXT("player fell through the floor"), TEXT("1.0.0"), TEXT("Windows"), TEXT("x64"), FString(), TEXT("build-1"), FString());
 ```
@@ -74,7 +74,7 @@ UBlaziumBugForm::OpenBugForm(this, Options);
 
 - Call `Init` first. The form works on Windows and Linux. On other systems and in the browser it says that this version of the game cannot send reports.
 - It takes a picture of the game before it opens, and shows it. **The picture and the technical details are off until the player ticks them, and nothing is sent before the player presses Send.**
-- The technical details are the level, the time, the engine, the operating system and its version, the window size, the language, your `ExtraDetails` and the last lines of the game's log, at most 64 KiB. What the engine writes before it has started is never sent, because it names the computer, the user, the hardware and the command line. In the lines after it the form removes the names of the computer and the user, home folders, IDs, network and email addresses, the options of web addresses, and what looks like a token or a password. It cannot know every format, so do not log passwords or personal data.
+- The technical details are the level, the time, the engine, the operating system and its version, the window size, the language, your `ExtraDetails` and the last lines of the game's log, at most 64 KiB. What the engine writes before it has started is never sent, because it names the computer, the user, the hardware and the command line. In the lines after it the form removes the names of the computer and the user, home folders, IDs, network and email addresses, the options of web addresses, and what looks like a token or a password, also after a start option such as `-password`. It cannot know every format, so do not log passwords or personal data.
 - When `ExtraDetails` has a text, the checkbox shows `DetailsNoteText`, which also names the note from the game.
 - Without a connection the report stays on the device and is sent later: at the next start, after a sign-in or after another report. Up to five reports wait for up to seven days, and only for the player who wrote them. That works in a game that signs players in without the launcher. `SaveBugReport`, `SavedBugReports` and `ClearSavedBugReports` do the same for a form of your own.
 - Mouse, keyboard and gamepad work. Escape or the right gamepad button first leaves the text, then closes the form. The game pauses while the form is open. Set `bPauseGame` to false for an online game.
@@ -222,7 +222,7 @@ Session->RecordLaunch(TEXT("<build_id>"), InstallId, static_cast<int32>((FPlatfo
 
 ## Scripted API
 
-`FBlaziumApi::Get().RequestToken(TEXT("sapi"))` asks the host for a short-lived token for this game only. The plugin never mints a token and never reads the login token. The Blueprint node **Call Logic** (`UBlaziumSapi`) calls `https://sapi.blazium.online/v1/{game_uid}/{logic}` with that token, retries a 429 or 503 with the same `Idempotency-Key`, and asks for a fresh token once after a 401. Its **On Success** and **On Failure** pins give the status, the body, and the error key. Tick **Anonymous** for logic marked `auth = anonymous`. The audience `lobby` is also available from `RequestToken`. A token is not a Blueprint value, so it is not exposed to Blueprint. Never log or save one. This needs `blazium_api64.dll` or `libblazium_api.so` from SDK 2.1.0 or newer, such as the bundled one; an older library returns `sdk_too_old`.
+`FBlaziumApi::Get().RequestToken(TEXT("sapi"))` asks the host for a short-lived token for this game only. The plugin never mints a token and never reads the login token. The Blueprint node **Call Logic** (`UBlaziumSapi`) calls `https://sapi.blazium.online/v1/{game_uid}/{logic}` with that token, retries a 429 or 503 with the same `Idempotency-Key`, and asks for a fresh token once after a 401. A 503 that our host turned into a 504 is retried too. Any other 504 is not, because the script may already have changed something. Its **On Success** and **On Failure** pins give the status, the body, and the error key. Tick **Anonymous** for logic marked `auth = anonymous`. The audience `lobby` is also available from `RequestToken`. A token is not a Blueprint value, so it is not exposed to Blueprint. Never log or save one. This needs `blazium_api64.dll` or `libblazium_api.so` from SDK 2.1.0 or newer, such as the bundled one; an older library returns `sdk_too_old`.
 
 ```cpp
 UBlaziumSapi* Call = UBlaziumSapi::CallLogic(this, TEXT("score_submit"), TEXT("POST"), TEXT("{\"score\":10}"), false);
