@@ -1483,6 +1483,8 @@ void FBlaziumEventSender::Load()
 	if (const TSharedPtr<FJsonObject> Choices = BlaziumEvents::Parse(Read(TEXT("consent.json"))); Choices.IsValid())
 	{
 		bDecided = true;
+		// A saved choice only authorizes the categories it contains.
+		bCrashes = bErrors = bPerformance = false;
 		Choices->TryGetBoolField(TEXT("crashes"), bCrashes);
 		Choices->TryGetBoolField(TEXT("errors"), bErrors);
 		Choices->TryGetBoolField(TEXT("performance"), bPerformance);

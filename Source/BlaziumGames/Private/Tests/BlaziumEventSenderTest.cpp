@@ -201,6 +201,12 @@ void FSenderTest::Consent()
 	Sender = Start(false);
 	Check(Has(Sender->Record(TEXT("level_1"), TEXT("")), TEXT("consent_required")), TEXT("a refusal holds without the setting too"));
 
+	// A partial choice on disk does not grant the missing permissions.
+	Check(FFileHelper::SaveStringToFile(TEXT("{\"usage\":false}"), *File(TEXT("consent.json"))), TEXT("save usage alone"));
+	Sender = Start();
+	Check(!Sender->PerformanceAccepted() && Has(Sender->Record(TEXT("error_event"), TEXT("{\"severity\":\"error\",\"message\":\"x\"}")),
+		TEXT("consent_required")), TEXT("a partial saved refusal cannot grant other choices"));
+
 	Fresh(false);
 	Sender = Start(false);
 	Check(Has(Sender->Record(TEXT("level_1"), TEXT("")), TEXT("\"queued\":true")), TEXT("without the setting events go before a choice"));
