@@ -52,10 +52,10 @@ const FString Game = FBlaziumApi::Get().GetGameUid();
 FBlaziumApi::Get().ShutdownClient();
 ```
 
-Lobby, ICE, Steam ticket, and bug report return the JSON string the library returns. The plugin copies that string into an `FString` before it returns.
+Lobby, ICE, Steam ticket, and bug report return the JSON string the library returns. The plugin copies that string into an `FString` before it returns. For `CreateLobby`, an empty text uses the lobby type that is set for your game. `relay` or `scripted` is accepted only when it is that type, and the lobby server refuses every other text.
 
 ```cpp
-const FString Lobby = FBlaziumApi::Get().CreateLobby(TEXT("public"));
+const FString Lobby = FBlaziumApi::Get().CreateLobby(FString());
 const FString Ticket = FBlaziumApi::Get().SignInWithSteamTicket(HexTicket);
 const FString Bug = FBlaziumApi::Get().ReportBug(TEXT("player fell through the floor"), TEXT("1.0.0"), TEXT("Windows"), TEXT("x64"), FString(), TEXT("build-1"), FString());
 ```

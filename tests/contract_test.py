@@ -422,4 +422,7 @@ if not ("DisplayedText.Equals(GetPlaySessionConsentText(), ESearchCase::CaseSens
     sys.exit("browser consent must forward the exact versioned choice, including a refusal")
 if "FBlaziumApi::Get().SetPlaySessionScene(Scene);" not in bp_cpp or "FBlaziumWebSessions::SetPlayScene(Scene);" not in api:
     sys.exit("the scene node must reach the browser adapter")
+# The lobby server refuses a type that is not the one set for the game, so an example passes an empty text.
+if re.search(r'CreateLobby\(TEXT\("[^"]', Path("README.md").read_text(encoding="utf-8")):
+    sys.exit("README.md creates a lobby with a type of its own")
 print("unreal contract ok")
