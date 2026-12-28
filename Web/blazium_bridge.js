@@ -29,6 +29,17 @@ function blaziumFinish(requestId, text) {
 }
 
 var LibraryBlaziumBridge = {
+    BlaziumWeb_PopChatRejection: function () {
+        var state = Module.blaziumChat;
+        return state && state.queue.length ? blaziumAlloc(state.queue.shift()) : 0;
+    },
+
+    BlaziumWeb_ResetChatRejections: function () {
+        var state = Module.blaziumChat;
+        Module.blaziumChat = null;
+        if (state && state.off) state.off();
+    },
+
     BlaziumWeb_HasHost: function () {
         return blaziumHost() ? 1 : 0;
     },
@@ -87,6 +98,18 @@ var LibraryBlaziumBridge = {
         var method = UTF8ToString(methodPtr);
         var params = UTF8ToString(paramsPtr);
         try {
+            // Leave the page's existing godotOnEvent callback in place.
+            if (method === "lobby.chat" && typeof host.onLobbyChatRejected === "function") {
+                var state = Module.blaziumChat;
+                if (!state || state.host !== host) {
+                    if (state && state.off) state.off();
+                    state = Module.blaziumChat = { host: host, queue: [] };
+                    state.off = host.onLobbyChatRejected(function (detail) {
+                        if (state.queue.length >= 64) state.queue.shift();
+                        state.queue.push(JSON.stringify(detail));
+                    });
+                }
+            }
             host.godotCall(method, params, function (json) {
                 var text = "";
                 if (typeof json === "string") {

@@ -220,6 +220,10 @@ Session->RecordLaunch(TEXT("<build_id>"), InstallId, static_cast<int32>((FPlatfo
 - In the editor with test mode on, it is sent as a test and never counts.
 - An in-page browser build has no session of its own, so it sends nothing.
 
+## Chat in browser lobbies
+
+Bind to `OnLobbyChatRejected` on the Blazium subsystem. When the page SDK supports `onLobbyChatRejected`, the event gives you JSON with `request_id`, `code` and `message`. The player is still in the lobby. A successful send only confirms that the socket accepted the message. The server can refuse it later, including when chat is off in class projects. The game keeps the most recent 64 notices between ticks. Existing page listeners continue to receive `lobby.message`. Desktop builds have no native lobby chat transport.
+
 ## Scripted API
 
 `FBlaziumApi::Get().RequestToken(TEXT("sapi"))` asks the host for a short-lived token for this game only. The plugin never mints a token and never reads the login token. The Blueprint node **Call Logic** (`UBlaziumSapi`) calls `https://sapi.blazium.online/v1/{game_uid}/{logic}` with that token, retries a 429 or 503 with the same `Idempotency-Key`, and asks for a fresh token once after a 401. A 503 that our host turned into a 504 is retried too. Any other 504 is not, because the script may already have changed something. Its **On Success** and **On Failure** pins give the status, the body, and the error key. Tick **Anonymous** for logic marked `auth = anonymous`. The audience `lobby` is also available from `RequestToken`. A token is not a Blueprint value, so it is not exposed to Blueprint. Never log or save one. This needs `blazium_api64.dll` or `libblazium_api.so` from SDK 2.1.0 or newer, such as the bundled one; an older library returns `sdk_too_old`.

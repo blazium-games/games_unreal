@@ -1,6 +1,15 @@
 #include "BlaziumSubsystem.h"
 
 #include "BlaziumApi.h"
+#include "BlaziumWebBackend.h"
+
+#if BLAZIUM_WEB && defined(__EMSCRIPTEN__)
+extern "C" {
+char* BlaziumWeb_PopChatRejection();
+void BlaziumWeb_ResetChatRejections();
+void BlaziumWeb_Free(void* Ptr);
+}
+#endif
 #include "BlaziumBugForm.h"
 #include "BlaziumEventSender.h"
 #include "BlaziumGamesSettings.h"
@@ -87,6 +96,9 @@ void UBlaziumSubsystem::Deinitialize()
 		FBlaziumMetricSender::Get().Reset();
 		FBlaziumEventSender::Current.Reset();
 		FBlaziumRemoteConfig::Reset();
+#if BLAZIUM_WEB && defined(__EMSCRIPTEN__)
+		BlaziumWeb_ResetChatRejections();
+#endif
 		GCallbackOwner = nullptr;
 	}
 	Super::Deinitialize();
@@ -111,6 +123,24 @@ void UBlaziumSubsystem::Tick(float DeltaTime)
 	{
 		return;
 	}
+#if BLAZIUM_WEB && defined(__EMSCRIPTEN__)
+	// Drain at most one bounded batch per tick. A listener can close the game.
+	for (int32 Count = 0; Count < 64; ++Count)
+	{
+		char* Data = BlaziumWeb_PopChatRejection();
+		if (!Data)
+		{
+			break;
+		}
+		const FString Detail(UTF8_TO_TCHAR(Data));
+		BlaziumWeb_Free(Data);
+		OnLobbyChatRejected.Broadcast(Detail);
+		if (GCallbackOwner != this)
+		{
+			return;
+		}
+	}
+#endif
 	FBlaziumApi& Api = FBlaziumApi::Get();
 	if (Api.IsClientSession())
 	{
