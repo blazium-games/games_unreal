@@ -25,6 +25,9 @@ struct FRule
 const FRule Rules[] = {
 	// The options of an address, such as "?Name=" when a player joins. A name can hold spaces, so up to the end.
 	{ TEXT("(\\?)[\\w.%-]+=[^\"\\r\\n]*"), true },
+	// The value of a start option without "=", such as -password abc, also as an item of a printed list. Not the next option.
+	{ TEXT("((?:^|[^\\w\\-])--?(?:[a-z0-9]+[_\\-])*(?:password|passwd|passphrase|pwd|secret|token|key|credentials?|cookie|otp)[\"']?(?:[ \\t]*[=,][ \\t]*|[ \\t]+))")
+		TEXT("(?:\"[^\"\\r\\n]*\"|'[^'\\r\\n]*'|-?[^\\s\"',\\-][^\\s\"',]*)"), true },
 	{ TEXT("((?:secret|password|passwd|pwd|passphrase)[\"']?\\s*[:=]\\s*[\"']?)[^\"'&;\\r\\n]+"), true },
 	{ TEXT("((?:token|key|auth\\w*|session(?:_?id)?|ticket|credentials?|cookie|signature|\\bsig|nonce)[\"']?\\s*[:=]\\s*[\"']?)(?:(?:bearer|basic)\\s+)?[^\\s\"',;&]+"), true },
 	{ TEXT("(\\b(?:bearer|basic)\\s+)[\\w\\-.~+/=]{8,}"), true },

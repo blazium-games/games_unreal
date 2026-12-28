@@ -90,6 +90,22 @@ bool FBlaziumLogTextTest::RunTest(const FString& Parameters)
 	Safe(TEXT("the start block"), Text);
 	TestTrue(TEXT("the game's lines stay"), Text.EndsWith(Game));
 	TestTrue(TEXT("a very long line is cut"), BlaziumLogText::Clean(FString::ChrN(5000, TEXT('x')), Home, Names).Len() <= 2000);
+
+	// Start options, as in the test of Blazium Engine. A name of two letters goes too.
+	const TCHAR* const Options[][2] = {
+		{ TEXT("game --password hunter2 --level 3"), TEXT("game --password ... --level 3") },
+		{ TEXT("game --token abc -secret def"), TEXT("game --token ... -secret ...") },
+		{ TEXT("--api-key 'a b' --auth_token \"c d\""), TEXT("--api-key ... --auth_token ...") },
+		{ TEXT("[\"--token\", \"abc\", \"--fullscreen\"]"), TEXT("[\"--token\", ..., \"--fullscreen\"]") },
+		{ TEXT("--token --fullscreen"), TEXT("--token --fullscreen") },
+		{ TEXT("--keyboard fr --monkey 2"), TEXT("--keyboard fr --monkey 2") },
+		{ TEXT("Unexpected token - password reset failed"), TEXT("Unexpected token - password reset failed") },
+		{ TEXT("Al and pal"), TEXT("... and pal") },
+	};
+	for (const TCHAR* const* const Option : Options)
+	{
+		TestEqual(FString(TEXT("a start option: ")) + Option[0], BlaziumLogText::Clean(Option[0], FString(), { TEXT("al") }), FString(Option[1]));
+	}
 	IFileManager::Get().Delete(*Path);
 	TestEqual(TEXT("no file"), BlaziumLogText::End(Path, 0, Limit, Home, Names), FString());
 
