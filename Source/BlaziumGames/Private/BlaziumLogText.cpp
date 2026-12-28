@@ -22,12 +22,15 @@ struct FRule
 	bool bKeepFirst; // keeps what the first group found
 };
 
+// The value of a start option without "=", such as -password abc, also as an item of a printed list. Not the next option.
+const TCHAR* const StartOption =
+	TEXT("((?:^|[^\\w\\-])--?(?:[a-z0-9]+[_\\-])*(?:password|passwd|passphrase|pwd|secret|token|key|credentials?|cookie|otp)[\"']?(?:[ \\t]*[=,][ \\t]*|[ \\t]+))")
+	TEXT("(?:\"[^\"\\r\\n]*\"|'[^'\\r\\n]*'|-?[^\\s\"',\\-][^\\s\"',]*)");
+
 const FRule Rules[] = {
 	// The options of an address, such as "?Name=" when a player joins. A name can hold spaces, so up to the end.
 	{ TEXT("(\\?)[\\w.%-]+=[^\"\\r\\n]*"), true },
-	// The value of a start option without "=", such as -password abc, also as an item of a printed list. Not the next option.
-	{ TEXT("((?:^|[^\\w\\-])--?(?:[a-z0-9]+[_\\-])*(?:password|passwd|passphrase|pwd|secret|token|key|credentials?|cookie|otp)[\"']?(?:[ \\t]*[=,][ \\t]*|[ \\t]+))")
-		TEXT("(?:\"[^\"\\r\\n]*\"|'[^'\\r\\n]*'|-?[^\\s\"',\\-][^\\s\"',]*)"), true },
+	{ StartOption, true },
 	{ TEXT("((?:secret|password|passwd|pwd|passphrase)[\"']?\\s*[:=]\\s*[\"']?)[^\"'&;\\r\\n]+"), true },
 	{ TEXT("((?:token|key|auth\\w*|session(?:_?id)?|ticket|credentials?|cookie|signature|\\bsig|nonce)[\"']?\\s*[:=]\\s*[\"']?)(?:(?:bearer|basic)\\s+)?[^\\s\"',;&]+"), true },
 	{ TEXT("(\\b(?:bearer|basic)\\s+)[\\w\\-.~+/=]{8,}"), true },
@@ -137,6 +140,50 @@ FString BlaziumLogText::Clean(const FString& Text, const FString& Home, const TA
 		Kept.Add(Line);
 	}
 	return FString::Join(Kept, TEXT("\n"));
+}
+
+FString BlaziumLogText::CleanNames(const FString& Text, const FString& Home, const TArray<FString>& Names)
+{
+	const FRegexPattern Option(StartOption, ERegexPatternFlags::CaseInsensitive);
+	if (Text.IsEmpty() || !Finds(Option, TEXT("-password a")))
+	{
+		return FString(); // an engine without regular expressions cannot clean the log
+	}
+	FString Out = Replace(Text, Option, true);
+	TArray<FString> Words = Names;
+	FString Slashes = Home.TrimStartAndEnd().Replace(TEXT("\\"), TEXT("/"));
+	Slashes.RemoveFromEnd(TEXT("/"));
+	int32 Last = INDEX_NONE;
+	if (Slashes.FindLastChar(TEXT('/'), Last) && Last > 0)
+	{
+		// Not a folder right below the root, such as "/root". A path in JSON has every backslash twice.
+		Out = Replace(Out, FRegexPattern(TEXT("\\Q") + Slashes.Replace(TEXT("/"), TEXT("\\E[\\\\/]+\\Q")) + TEXT("\\E(?![\\p{L}\\p{N}])"), ERegexPatternFlags::CaseInsensitive), false);
+		// "Data" is the home folder of a sandboxed game on a Mac.
+		const FString Folder = Slashes.Mid(Last + 1);
+		if (!Folder.Equals(TEXT("Data"), ESearchCase::CaseSensitive))
+		{
+			Words.Add(Folder);
+		}
+	}
+	// The longest first, so that "sam-pc" goes before "sam".
+	Words.Sort([](const FString& A, const FString& B) { return A.Len() > B.Len(); });
+	for (const FString& Known : Words)
+	{
+		const FString Word = Known.TrimStartAndEnd();
+		// These name nobody, and stand in "user://" and "/root/Main". Compared without capitals.
+		if (Word.Len() < 2 || Word == TEXT("root") || Word == TEXT("user") || Word == TEXT("localhost"))
+		{
+			continue;
+		}
+		// A name of two letters only in the same capitals: it is part of too many texts.
+		Out = Replace(Out, FRegexPattern(TEXT("(?<![\\p{L}\\p{N}])\\Q") + Word + TEXT("\\E(?![\\p{L}\\p{N}])"), Word.Len() == 2 ? ERegexPatternFlags::None : ERegexPatternFlags::CaseInsensitive), false);
+	}
+	return Out;
+}
+
+FString BlaziumLogText::CleanNames(const FString& Text)
+{
+	return CleanNames(Text, FPlatformProcess::UserHomeDir(), { FPlatformProcess::ComputerName(), FPlatformProcess::UserName(false), FPlatformProcess::UserName(true), FPlatformMisc::GetEnvironmentVariable(TEXT("USERDOMAIN")) });
 }
 
 FString BlaziumLogText::End(const FString& Path, int64 From, int32 Limit, const FString& Home, const TArray<FString>& Names)
