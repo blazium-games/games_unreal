@@ -90,6 +90,43 @@ bool FBlaziumLogTextTest::RunTest(const FString& Parameters)
 	Safe(TEXT("the start block"), Text);
 	TestTrue(TEXT("the game's lines stay"), Text.EndsWith(Game));
 	TestTrue(TEXT("a very long line is cut"), BlaziumLogText::Clean(FString::ChrN(5000, TEXT('x')), Home, Names).Len() <= 2000);
+
+	// Start options, as in the test of Blazium Engine. A name of two letters goes too.
+	const TCHAR* const Options[][2] = {
+		{ TEXT("game --password hunter2 --level 3"), TEXT("game --password ... --level 3") },
+		{ TEXT("game --token abc -secret def"), TEXT("game --token ... -secret ...") },
+		{ TEXT("--api-key 'a b' --auth_token \"c d\""), TEXT("--api-key ... --auth_token ...") },
+		{ TEXT("[\"--token\", \"abc\", \"--fullscreen\"]"), TEXT("[\"--token\", ..., \"--fullscreen\"]") },
+		{ TEXT("--token --fullscreen"), TEXT("--token --fullscreen") },
+		{ TEXT("--keyboard fr --monkey 2"), TEXT("--keyboard fr --monkey 2") },
+		{ TEXT("Unexpected token - password reset failed"), TEXT("Unexpected token - password reset failed") },
+		{ TEXT("Al and pal"), TEXT("... and pal") },
+	};
+	for (const TCHAR* const* const Option : Options)
+	{
+		TestEqual(FString(TEXT("a start option: ")) + Option[0], BlaziumLogText::Clean(Option[0], FString(), { TEXT("al") }), FString(Option[1]));
+	}
+
+	// A log that the game itself hands over keeps its lines and ordinary words. TestEqual compares FString without capitals.
+	const TCHAR* const Own[][2] = {
+		{ TEXT("Hello marigold, on Mari-Desktop."), TEXT("Hello ..., on ....") },
+		{ TEXT("marigolds grow, Marigold_2 too"), TEXT("marigolds grow, ..._2 too") },
+		{ TEXT("/root/Main user://logs/game.log localhost"), TEXT("/root/Main user://logs/game.log localhost") },
+		{ TEXT("al sent x to Al, also AL and pal"), TEXT("... sent x to Al, also AL and pal") },
+		{ TEXT("open D:\\Profiles\\Mari Gold\\save.dat"), TEXT("open ...\\save.dat") },
+		{ TEXT("open d:/profiles/mari gold/save.dat"), TEXT("open .../save.dat") },
+		{ TEXT("{\"p\":\"D:\\\\Profiles\\\\Mari Gold\\\\x\"}"), TEXT("{\"p\":\"...\\\\x\"}") },
+		{ TEXT("D:/Profiles/Marigolden/x"), TEXT("D:/Profiles/Marigolden/x") },
+		{ TEXT("Mari Gold is here"), TEXT("... is here") },
+		{ TEXT("game --password hunter2 --level 3"), TEXT("game --password ... --level 3") },
+		{ TEXT("cpu: 9, userId: 5, door 3"), TEXT("cpu: 9, userId: 5, door 3") },
+	};
+	for (const TCHAR* const* const Line : Own)
+	{
+		const FString Cleaned = BlaziumLogText::CleanNames(Line[0], TEXT("D:\\Profiles\\Mari Gold"), { TEXT("Marigold"), TEXT("al"), TEXT("x"), TEXT("MARI-DESKTOP"), TEXT("root"), TEXT("user"), TEXT("localhost"), FString() });
+		TestTrue(FString(TEXT("a log of the game: ")) + Line[0] + TEXT(" became ") + Cleaned, Cleaned.Equals(Line[1], ESearchCase::CaseSensitive));
+	}
+	TestTrue(TEXT("a home folder below the root"), BlaziumLogText::CleanNames(TEXT("no file /root/a"), TEXT("/root"), {}) == TEXT("no file /root/a"));
 	IFileManager::Get().Delete(*Path);
 	TestEqual(TEXT("no file"), BlaziumLogText::End(Path, 0, Limit, Home, Names), FString());
 
