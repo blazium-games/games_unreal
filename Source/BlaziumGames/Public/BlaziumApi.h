@@ -95,8 +95,7 @@ public:
 	FString LobbySeat();
 	FString LeaveLobby();
 
-	// Live lobby sockets (send action, start game, ready, kick, chat, get lobby data) are not
-	// available on an in-page build. Each returns NOT_SUPPORTED there.
+	// On the web these calls use the host SDK and its active lobby connection.
 	FString SendAction(const FString& PayloadJson);
 	FString StartGame();
 	FString SetReady(bool bReady);

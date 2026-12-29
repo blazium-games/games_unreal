@@ -60,6 +60,8 @@ const FString Ticket = FBlaziumApi::Get().SignInWithSteamTicket(HexTicket);
 const FString Bug = FBlaziumApi::Get().ReportBug(TEXT("player fell through the floor"), TEXT("1.0.0"), TEXT("Windows"), TEXT("x64"), FString(), TEXT("build-1"), FString());
 ```
 
+In a browser, each call to `SendChat`, `SendAction`, `StartGame`, `SetReady` or `Kick` sends a new command. The page can reply after the function returns `TIMEOUT`. Do not retry automatically or poll by repeating the command. Call it again only when the player intends another action.
+
 ## Bug report form (2.8.0)
 
 `Open Bug Form` shows a ready form where the player writes what happened. In C++:
@@ -219,6 +221,10 @@ Session->RecordLaunch(TEXT("<build_id>"), InstallId, static_cast<int32>((FPlatfo
 - Set `Session->OnLaunchRecorded` to learn if the launch counts. The player must hold the game, have a confirmed account and not work on it.
 - In the editor with test mode on, it is sent as a test and never counts.
 - An in-page browser build has no session of its own, so it sends nothing.
+
+## Chat in browser lobbies
+
+Bind to `OnLobbyChatRejected` on the Blazium subsystem. When the page SDK supports `onLobbyChatRejected`, the event gives you JSON with `request_id`, `code` and `message`. The player is still in the lobby. A successful send only confirms that the socket accepted the message. The server can refuse it later, including when chat is off in class projects. The game keeps the most recent 64 notices between ticks. Existing page listeners continue to receive `lobby.message`. Desktop builds have no native lobby chat transport.
 
 ## Scripted API
 

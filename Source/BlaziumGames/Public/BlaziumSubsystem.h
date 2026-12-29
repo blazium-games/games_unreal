@@ -8,6 +8,7 @@
 class UBlaziumBugForm;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FBlaziumRemoteConfigUpdated);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FBlaziumLobbyChatRejected, const FString&, DetailJson);
 
 UCLASS()
 class BLAZIUMGAMES_API UBlaziumSubsystem : public UGameInstanceSubsystem, public FTickableGameObject
@@ -20,6 +21,10 @@ public:
 	virtual void Tick(float DeltaTime) override;
 	virtual TStatId GetStatId() const override;
 	virtual bool IsTickable() const override;
+
+	// Browser chat was refused after sending. The lobby stays open.
+	UPROPERTY(BlueprintAssignable, Category = "Blazium|Lobby")
+	FBlaziumLobbyChatRejected OnLobbyChatRejected;
 
 	// The remote config of the game changed.
 	UPROPERTY(BlueprintAssignable, Category = "Blazium|Remote Config")
