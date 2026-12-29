@@ -22,6 +22,8 @@ jobs:
           "$RUNNER_TEMP/native-minidump"
       - name: Chat rejection bridge
         run: node tests/chat_rejection.js
+      - name: WebAssembly bridge signatures
+        run: node tests/wasm_bridge.js
       - name: Release version
         run: python tests/version_test.py
       - name: No local paths or library source

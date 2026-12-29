@@ -6,7 +6,7 @@
 #define BLAZIUM_WEB 0
 #endif
 
-// In-page backend for HTML5 and WebGPU. Win64 and Linux keep the native library.
+// In-page backend for HTML5, WebGPU and Wasm. Win64 and Linux keep the native library.
 // godotCall names and the token POST live in the dispatch table in the cpp.
 class FBlaziumWebBackend
 {
@@ -22,6 +22,10 @@ public:
 
 	void SetApplicationId(const FString& ApplicationId);
 	bool HasHost() const;
+#if BLAZIUM_WEB && defined(__EMSCRIPTEN__)
+	bool IsListeningForChat() const { return bListeningForChat; }
+	void StopListeningForChat() { bListeningForChat = false; }
+#endif
 	FString Dispatch(const FString& ApiName, const FString& ParamsJson);
 	FString RequestToken(const FString& Audience);
 	void ForgetTokens();
@@ -86,6 +90,9 @@ private:
 		FString Reply;
 	};
 
+#if BLAZIUM_WEB && defined(__EMSCRIPTEN__)
+	bool bListeningForChat = false;
+#endif
 	FString StoredAppId;
 	// 1 saves the refusal in the browser, 0 removes it and -1 reads it.
 	static int32 StoreErrorsRefused(int32 Value);

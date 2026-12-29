@@ -28,12 +28,22 @@ public class BlaziumGames : ModuleRules
 			RuntimeDependencies.Add("$(PluginDir)/Binaries/" + Target.Platform.ToString() + "/libblazium_api.so");
 		}
 		string PlatformName = Target.Platform.ToString();
-		if (PlatformName == "HTML5" || PlatformName == "WebGPU")
+		if (PlatformName == "HTML5" || PlatformName == "WebGPU" || PlatformName == "Wasm")
 		{
 			PublicDefinitions.Add("BLAZIUM_WEB=1");
 			string Bridge = System.IO.Path.GetFullPath(System.IO.Path.Combine(ModuleDirectory, "..", "..", "Web", "blazium_bridge.js")).Replace('\\', '/');
-			PublicAdditionalLibraries.Add(Bridge);
-			RuntimeDependencies.Add("$(PluginDir)/Web/blazium_bridge.js");
+			if (PlatformName == "Wasm")
+			{
+				// UE 5.9 forwards dash-prefixed system libraries to em++. A .js file
+				// listed alongside archives would instead become a linker input.
+				ExternalDependencies.Add(Bridge);
+				PublicSystemLibraries.Add("--js-library=" + Bridge);
+			}
+			else
+			{
+				PublicAdditionalLibraries.Add(Bridge);
+				RuntimeDependencies.Add("$(PluginDir)/Web/blazium_bridge.js");
+			}
 		}
 	}
 }
