@@ -83,6 +83,14 @@ UBlaziumBugForm::OpenBugForm(this, Options);
 - Change the colors, the font and every text in `FBlaziumBugFormOptions`. The default texts are in the namespace `BlaziumBugForm`, so the localization tools find them. Use a font with the letters of your languages.
 - `OnAnswered` tells the game what happened to a report, and `OnClosed` when the form closes.
 
+## Native crash reports on Windows x64 (2.12.0)
+
+This feature is off by default. In a packaged game, call `Begin Native Crash Session` once after checking the project setting, the active player’s consent and their eligibility as an adult outside a class. Use the registered game and build IDs and a random local GUID for that player.
+
+If the result is `Awaiting Decision`, call `Show Native Crash Form`. Bind `Check Permission` to confirm that the same player is still eligible and both the project and the player still allow reporting. The player chooses whether to send the report and whether to attach a reduced dump. Call `End Native Crash Session` before a player or permission change.
+
+Unreal’s original files stay on the device. Configure any separate Unreal crash uploader independently. The manual bug form does not send native crashes. See the [Unreal guide](https://docs.blazium.games/docs/engines#unreal) and [Windows symbols](https://docs.blazium.games/docs/cli/symbols).
+
 ## Events
 
 ```cpp

@@ -1,4 +1,6 @@
 #include "BlaziumApi.h"
+#include "BlaziumNativeCrashes.h"
+#include "BlaziumNativeWindows.h"
 
 #include "BlaziumEventSender.h"
 #include "BlaziumLogText.h"
@@ -320,6 +322,7 @@ bool FBlaziumApi::EnsureLoaded()
 
 void FBlaziumApi::Release()
 {
+	UBlaziumNativeCrashes::EndNativeCrashSession();
 	if (Mode == EMode::Client && Native != nullptr && Native->BlaziumAPI_Shutdown != nullptr)
 	{
 		Native->BlaziumAPI_Shutdown();
@@ -382,6 +385,7 @@ EBlaziumInitResult FBlaziumApi::InitClient(FString& OutError)
 
 void FBlaziumApi::ShutdownClient()
 {
+	UBlaziumNativeCrashes::EndNativeCrashSession();
 	if (Mode != EMode::Client || Native == nullptr)
 	{
 		return;
@@ -1220,6 +1224,7 @@ FString FBlaziumApi::CancelLogin()
 
 FString FBlaziumApi::Logout()
 {
+	BlaziumNative::ForgetPlayer();
 #if BLAZIUM_WEB
 	return WebCall(TEXT("Logout"));
 #else
@@ -1257,6 +1262,9 @@ FString FBlaziumApi::ExportSession()
 
 FString FBlaziumApi::RestoreSession(const FString& Session)
 {
+	// Stop an active player. Before startup the previous marker is still
+	// subject to the fresh app, build, player and eligibility checks in Begin.
+	UBlaziumNativeCrashes::EndNativeCrashSession();
 #if BLAZIUM_WEB
 	(void)Session;
 	return WebCall(TEXT("RestoreSession"));
@@ -1608,6 +1616,7 @@ FString FBlaziumApi::EndSession()
 
 FString FBlaziumApi::SetConsent(const FString& ChoicesJson)
 {
+	BlaziumNative::ApplyConsent(ChoicesJson);
 	const FString Answer = Choose(ChoicesJson);
 	FBlaziumMetricSender::Get().Consent(ChoicesJson, Answer);
 	return Answer;
@@ -1711,6 +1720,7 @@ FString FBlaziumApi::ResetInstallId()
 
 FString FBlaziumApi::DeleteMyData()
 {
+	BlaziumNative::ForgetPlayer();
 	FBlaziumMetricSender::Get().Forget();
 #if BLAZIUM_WEB
 	return FBlaziumWebBackend::Get().Send(TEXT("DeleteMyData"), TEXT("{}"));
