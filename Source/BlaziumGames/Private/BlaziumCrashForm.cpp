@@ -306,6 +306,8 @@ namespace BlaziumNative
 
 	void HideForm()
 	{
+		// Restoring focus may call back into the game before this answer is consumed.
+		TGuardValue<bool> Guard(Opening, true);
 		TSharedPtr<SCrashQuestion> Form = MoveTemp(Active);
 		if (Form.IsValid()) Form->Dismiss();
 	}
