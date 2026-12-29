@@ -1483,11 +1483,14 @@ void FBlaziumEventSender::Load()
 	if (const TSharedPtr<FJsonObject> Choices = BlaziumEvents::Parse(Read(TEXT("consent.json"))); Choices.IsValid())
 	{
 		bDecided = true;
-		// A saved choice only authorizes the categories it contains.
-		bCrashes = bErrors = bPerformance = false;
-		Choices->TryGetBoolField(TEXT("crashes"), bCrashes);
-		Choices->TryGetBoolField(TEXT("errors"), bErrors);
-		Choices->TryGetBoolField(TEXT("performance"), bPerformance);
+		// A saved choice must be a JSON boolean, even when a string or number converts to true.
+		const auto Granted = [&Choices](const TCHAR* Key)
+		{
+			return Choices->HasTypedField(Key, EJson::Boolean) && Choices->GetBoolField(Key);
+		};
+		bCrashes = Granted(TEXT("crashes"));
+		bErrors = Granted(TEXT("errors"));
+		bPerformance = Granted(TEXT("performance"));
 		bUsage = false;
 		if (Choices->HasTypedField(TEXT("usage"), EJson::Boolean) && Choices->TryGetBoolField(TEXT("usage"), bUsage)
 			&& Choices->HasTypedField(TEXT("consent_text"), EJson::Number) && Choices->GetNumberField(TEXT("consent_text")) == PlaySessionText)

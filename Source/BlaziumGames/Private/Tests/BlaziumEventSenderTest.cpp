@@ -207,6 +207,25 @@ void FSenderTest::Consent()
 	Check(!Sender->PerformanceAccepted() && Has(Sender->Record(TEXT("error_event"), TEXT("{\"severity\":\"error\",\"message\":\"x\"}")),
 		TEXT("consent_required")), TEXT("a partial saved refusal cannot grant other choices"));
 
+	// Updating usage alone returns the reporting choices restored at startup.
+	for (const TCHAR* Value : { TEXT("\"true\""), TEXT("1"), TEXT("null"), TEXT("false"), TEXT("true") })
+	{
+		const FString Saved = FString::Printf(TEXT("{\"crashes\":%s,\"errors\":%s,\"performance\":%s}"), Value, Value, Value);
+		Check(FFileHelper::SaveStringToFile(Saved, *File(TEXT("consent.json"))), TEXT("save reporting choices"));
+		Sender = Start();
+		const bool bGranted = FString(Value) == TEXT("true");
+		Check(Sender->PerformanceAccepted() == bGranted, TEXT("only a boolean grants performance"));
+		const FString Restored = Sender->SetConsent(TEXT("{\"usage\":false}"));
+		Check(Has(Restored, bGranted ? TEXT("\"crashes\":true") : TEXT("\"crashes\":false")), TEXT("restore crash choice"));
+		Check(Has(Restored, bGranted ? TEXT("\"errors\":true") : TEXT("\"errors\":false")), TEXT("restore error choice"));
+	}
+
+	Check(FFileHelper::SaveStringToFile(TEXT("{\"errors\":true,\"performance\":1}"), *File(TEXT("consent.json"))), TEXT("save mixed choices"));
+	Sender = Start();
+	const FString Mixed = Sender->SetConsent(TEXT("{\"usage\":false}"));
+	Check(Has(Mixed, TEXT("\"errors\":true")) && Has(Mixed, TEXT("\"crashes\":false")) && !Sender->PerformanceAccepted(),
+		TEXT("a valid choice survives missing and malformed neighbors"));
+
 	Fresh(false);
 	Sender = Start(false);
 	Check(Has(Sender->Record(TEXT("level_1"), TEXT("")), TEXT("\"queued\":true")), TEXT("without the setting events go before a choice"));
