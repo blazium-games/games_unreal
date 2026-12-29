@@ -151,6 +151,47 @@ bool FBlaziumWebEventsTest::RunTest(const FString& Parameters)
 		&& Parse(Sent[Choice + 1].Params)->GetStringField(TEXT("scene")) == TEXT("Floor\n2"));
 	TestTrue(TEXT("refusal has no scene"), Sent[Choice + 2].Method == TEXT("analytics.setConsentFromWindow")
 		&& !No->GetBoolField(TEXT("usage")) && No->GetStringField(TEXT("scene")).IsEmpty());
+
+	// Simulate a page answering later. Each click must reach it exactly once.
+	struct FLobbyAction
+	{
+		const TCHAR* Name;
+		const TCHAR* Method;
+		const TCHAR* Params;
+	};
+	const FLobbyAction Actions[] = {
+		{ TEXT("SendChat"), TEXT("lobby.chat"), TEXT("{\"message\":\"hello\"}") },
+		{ TEXT("SendAction"), TEXT("lobby.send"), TEXT("{\"move\":1}") },
+		{ TEXT("StartGame"), TEXT("lobby.start"), TEXT("{}") },
+		{ TEXT("SetReady"), TEXT("lobby.ready"), TEXT("{\"ready\":true}") },
+		{ TEXT("Kick"), TEXT("lobby.kick"), TEXT("{\"peer_id\":\"peer\"}") },
+	};
+	for (const FLobbyAction& Action : Actions)
+	{
+		const int32 First = Sent.Num();
+		const auto SendAction = [&]() { Web.Dispatch(Action.Name, Action.Params); };
+		SendAction();
+		SendAction();
+		if (!TestEqual(TEXT("send again while waiting"), Sent.Num(), First + 2))
+		{
+			return false;
+		}
+		Web.Complete(Sent[First].Id, TEXT("{\"ok\":false,\"code\":\"refused\"}"));
+		SendAction();
+		Web.Complete(Sent[First + 1].Id, TEXT("{\"ok\":true}"));
+		SendAction();
+		if (!TestEqual(TEXT("send again after refusal and success"), Sent.Num(), First + 4))
+		{
+			return false;
+		}
+		for (int32 Index = First; Index < First + 4; ++Index)
+		{
+			TestEqual(TEXT("lobby method"), Sent[Index].Method, FString(Action.Method));
+			TestEqual(TEXT("lobby payload"), Sent[Index].Params, FString(Action.Params));
+		}
+		Web.Complete(Sent[First + 2].Id, TEXT("{\"ok\":true}"));
+		Web.Complete(Sent[First + 3].Id, TEXT("{\"ok\":true}"));
+	}
 	return true;
 }
 
