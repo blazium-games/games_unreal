@@ -266,11 +266,14 @@ namespace BlaziumNative
 		{
 			return SNew(SBox).MinDesiredHeight(46)
 			[
-				SAssignNew(Button, SButton).ButtonStyle(&ButtonStyle).HAlign(HAlign_Center).VAlign(VAlign_Center)
+				SAssignNew(Button, SButton).ButtonStyle(&ButtonStyle).HAlign(HAlign_Fill).VAlign(VAlign_Center)
 				.Tag(bSend ? TEXT("Blazium.Crash.Send") : TEXT("Blazium.Crash.No"))
 				.ButtonColorAndOpacity(this, &SCrashQuestion::ActionColor, bSend)
 				.OnClicked(this, &SCrashQuestion::Respond, bSend)
-				[Label(Text, 14, true)]
+				[
+					SNew(STextBlock).Text(Text).Justification(ETextJustify::Center).AutoWrapText(true)
+					.ColorAndOpacity(FLinearColor::White).Font(FCoreStyle::GetDefaultFontStyle("Bold", 14))
+				]
 			];
 		}
 
