@@ -1,6 +1,7 @@
 #include "BlaziumPlayerSession.h"
 
 #include "BlaziumApi.h"
+#include "BlaziumNativeWindows.h"
 #include "BlaziumEventSender.h"
 #include "BlaziumTestMode.h"
 #include "BlaziumWebBackend.h"
@@ -598,6 +599,7 @@ void UBlaziumPlayerSession::Deinitialize()
 	++Generation; // a sign-in in progress stops at its next step
 	if (ActiveSession.Get() == this)
 	{
+		BlaziumNative::ForgetPlayer();
 		ActiveSession.Reset();
 	}
 	Super::Deinitialize();
@@ -1255,6 +1257,8 @@ bool UBlaziumPlayerSession::Adopt(const FString& Jwt, const FString& InDisplayNa
 	}
 	if (User != UserUid)
 	{
+		if (Active()==this && !UserUid.IsEmpty()) BlaziumNative::ForgetPlayer();
+		else if (Active()==this) UBlaziumNativeCrashes::EndNativeCrashSession();
 		DisplayName.Reset();
 		Username.Reset();
 	}
@@ -1278,6 +1282,7 @@ bool UBlaziumPlayerSession::Adopt(const FString& Jwt, const FString& InDisplayNa
 
 void UBlaziumPlayerSession::Drop(EBlaziumSignInState Next)
 {
+	if (Active()==this) BlaziumNative::ForgetPlayer();
 	Session.Reset();
 	Expires = 0;
 	Issued = 0;

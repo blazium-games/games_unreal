@@ -16,6 +16,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Contract
         run: python tests/contract_test.py
+      - name: Native crash format and privacy checks
+        run: |
+          g++ -std=c++17 -Wall -Wextra -pedantic -O2 -I Source/BlaziumGames/Private tests/native_minidump.cpp -o "$RUNNER_TEMP/native-minidump"
+          "$RUNNER_TEMP/native-minidump"
       - name: Chat rejection bridge
         run: node tests/chat_rejection.js
       - name: Release version

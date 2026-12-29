@@ -1,6 +1,7 @@
 #include "BlaziumGamesModule.h"
 
 #include "BlaziumApi.h"
+#include "BlaziumNativeWindows.h"
 #include "BlaziumLogText.h"
 #include "Engine/Engine.h"
 #include "Misc/CoreDelegates.h"
@@ -25,4 +26,5 @@ void FBlaziumGamesModule::StartupModule()
 void FBlaziumGamesModule::ShutdownModule()
 {
 	FBlaziumApi::Get().Release();
+	BlaziumNative::Drain();
 }
