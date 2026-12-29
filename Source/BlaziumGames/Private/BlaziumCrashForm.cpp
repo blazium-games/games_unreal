@@ -11,6 +11,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
+#include "Runtime/Launch/Resources/Version.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
@@ -144,8 +145,13 @@ namespace BlaziumNative
 		virtual FReply OnPreviewKeyDown(const FGeometry&, const FKeyEvent& Event) override
 		{
 			const FKey Key = Event.GetKey();
+#if ENGINE_MAJOR_VERSION > 5 || (ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 7)
+			const FKey BackKey = EKeys::Virtual_Gamepad_Back.GetVirtualKey();
+#else
+			const FKey BackKey = EKeys::Virtual_Back;
+#endif
 			if (Key == EKeys::Escape || Key == EKeys::BackSpace || Key == EKeys::Gamepad_Special_Left ||
-				Key == EKeys::Virtual_Back || Key == EKeys::Gamepad_FaceButton_Right)
+				Key == BackKey || Key == EKeys::Gamepad_FaceButton_Right)
 				return Respond(false);
 			const bool bPageDown = Key == EKeys::PageDown || Key == EKeys::Gamepad_RightShoulder;
 			if (bPageDown || Key == EKeys::PageUp || Key == EKeys::Gamepad_LeftShoulder)
