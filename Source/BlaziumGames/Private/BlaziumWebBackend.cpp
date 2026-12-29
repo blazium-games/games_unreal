@@ -55,7 +55,6 @@ struct FBlaziumWebRouteRow
 };
 
 // Blueprint and C++ names on the left. godotCall names on the right.
-// Live sockets (send action, start game, ready, kick, chat, get lobby data) are refused.
 static const FBlaziumWebRouteRow GBlaziumWebRoutes[] = {
 	{ TEXT("CallLogic"), EBlaziumWebRoute::Call, TEXT("sapi.call") },
 	{ TEXT("CreateLobby"), EBlaziumWebRoute::Call, TEXT("lobby.token") },
@@ -772,6 +771,12 @@ FString FBlaziumWebBackend::Dispatch(const FString& ApiName, const FString& Para
 	case EBlaziumWebRoute::Token:
 		return RequestToken(AudienceFrom(Params));
 	case EBlaziumWebRoute::Call:
+		// Each player action is a new send, even if the previous reply is still pending.
+		if (ApiName == TEXT("SendChat") || ApiName == TEXT("SendAction") || ApiName == TEXT("StartGame")
+			|| ApiName == TEXT("SetReady") || ApiName == TEXT("Kick"))
+		{
+			return Send(Route->ApiName, Params);
+		}
 		return BeginCall(Route->GodotCall, Params);
 	default:
 		return Fail(TEXT("BAD_REQUEST"), TEXT("unknown method"));

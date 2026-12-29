@@ -28,7 +28,7 @@ A push to `master` publishes `BlaziumGames-<version>.zip`. A `templates-*` tag i
 
 ## License
 
-Licensed under the MIT License — see [LICENSE](LICENSE).
+Licensed under the MIT License â€” see [LICENSE](LICENSE).
 
 ## Client
 
@@ -59,6 +59,8 @@ const FString Lobby = FBlaziumApi::Get().CreateLobby(FString());
 const FString Ticket = FBlaziumApi::Get().SignInWithSteamTicket(HexTicket);
 const FString Bug = FBlaziumApi::Get().ReportBug(TEXT("player fell through the floor"), TEXT("1.0.0"), TEXT("Windows"), TEXT("x64"), FString(), TEXT("build-1"), FString());
 ```
+
+In a browser, each call to `SendChat`, `SendAction`, `StartGame`, `SetReady` or `Kick` sends a new command. The page can reply after the function returns `TIMEOUT`. Do not retry automatically or poll by repeating the command. Call it again only when the player intends another action.
 
 ## Bug report form (2.8.0)
 
