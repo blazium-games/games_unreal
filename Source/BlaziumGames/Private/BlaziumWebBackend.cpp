@@ -137,6 +137,18 @@ static const FBlaziumWebRouteRow* FindRoute(const FString& ApiName)
 extern "C" void EMSCRIPTEN_KEEPALIVE BlaziumWeb_Complete(int RequestId, const char* Json)
 {
 	const FString Reply = (Json != nullptr) ? FString(UTF8_TO_TCHAR(Json)) : FString();
+#if defined(PLATFORM_WASM) && PLATFORM_WASM
+	// The browser callback can run on the page thread. Copy the UTF-8 value
+	// before JS frees it, and touch Pending only on the game thread.
+	if (!IsInGameThread())
+	{
+		AsyncTask(ENamedThreads::GameThread, [RequestId, Reply]()
+		{
+			FBlaziumWebBackend::Get().Complete(RequestId, Reply);
+		});
+		return;
+	}
+#endif
 	FBlaziumWebBackend::Get().Complete(RequestId, Reply);
 }
 
@@ -493,6 +505,11 @@ FString FBlaziumWebBackend::CallAsync(const FString& Method, const FString& Para
 	Pending.Add(MoveTemp(Slot));
 
 #if BLAZIUM_WEB && defined(__EMSCRIPTEN__)
+	// A page host has no native client session to keep the subsystem ticking.
+	if (Method == TEXT("lobby.chat"))
+	{
+		bListeningForChat = true;
+	}
 	const FTCHARToUTF8 MethodUtf8(*Method);
 	const FTCHARToUTF8 ParamsUtf8(*Params);
 	BlaziumWeb_GodotCallAsync(MethodUtf8.Get(), ParamsUtf8.Get(), Id);

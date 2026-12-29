@@ -252,6 +252,14 @@ if '"Json"' not in build:
 
 # In-page web backend. The DLL export list above is unchanged.
 web_cpp = Path("Source/BlaziumGames/Private/BlaziumWebBackend.cpp").read_text(encoding="utf-8")
+# A browser game can use chat without a native session or metrics.
+tick_gate = subsystem.split("bool UBlaziumSubsystem::IsTickable() const", 1)[1].split("return Api.IsClientSession()", 1)[0]
+if "HasTickContext(this)" not in tick_gate or "IsListeningForChat()" not in tick_gate:
+    sys.exit("browser chat alone must enable the game instance tick")
+if 'Method == TEXT("lobby.chat")' not in web_cpp or "bListeningForChat = true;" not in web_cpp:
+    sys.exit("a browser chat request must enable rejection delivery")
+if "StopListeningForChat();" not in subsystem or "BlaziumWeb_ResetChatRejections();" not in subsystem:
+    sys.exit("shutting down a world must release its chat listener")
 rows = re.findall(
     r'\{\s*TEXT\("([^"]+)"\)\s*,\s*EBlaziumWebRoute::(\w+)\s*,\s*TEXT\("([^"]*)"\)\s*\}',
     web_cpp,
@@ -378,13 +386,17 @@ for banned in (
         print("web bridge names a direct origin")
         sys.exit(1)
 plugin = Path("BlaziumGames.uplugin").read_text(encoding="utf-8")
-for name in ("Win64", "Linux", "LinuxArm64", "Mac", "Android", "IOS", "HTML5", "WebGPU"):
+for name in ("Win64", "Linux", "LinuxArm64", "Mac", "Android", "IOS", "HTML5", "WebGPU", "Wasm"):
     if '"' + name + '"' not in plugin:
         print("platform allow list missing " + name)
         sys.exit(1)
 if "BLAZIUM_WEB=1" not in build or '"HTML5"' not in build or '"WebGPU"' not in build:
     print("web builds do not define BLAZIUM_WEB")
     sys.exit(1)
+if 'PlatformName == "Wasm"' not in build or 'PublicSystemLibraries.Add("--js-library=" + Bridge)' not in build:
+    sys.exit("Wasm must pass the bridge as an Emscripten JS library")
+if "PublicAdditionalLibraries.Add(Bridge)" not in build or "RuntimeDependencies.Add(" not in build:
+    sys.exit("keep the existing HTML5 and WebGPU build inputs")
 if "blazium_bridge.js" not in build:
     print("web bridge is not staged")
     sys.exit(1)

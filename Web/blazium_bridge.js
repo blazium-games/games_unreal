@@ -1,4 +1,4 @@
-// In-page bridge for HTML5 and WebGPU builds.
+// In-page bridge for HTML5, WebGPU and Wasm builds.
 // godotCall talks to window.Blazium. Scoped credentials are a POST of /blazium/token.
 // The native side chooses the token URL (Discord proxy, or the https origin plus this path).
 
@@ -17,11 +17,13 @@ function blaziumHost() {
     return window.Blazium;
 }
 
-var BLAZIUM_NO_HOST = "{\"ok\":false,\"code\":\"NO_HOST\",\"error\":{\"code\":\"NO_HOST\",\"message\":\"window.Blazium is not available\",\"retryable\":false}}";
-var BLAZIUM_TIMEOUT = "{\"ok\":false,\"code\":\"TIMEOUT\",\"error\":{\"code\":\"TIMEOUT\",\"message\":\"the host did not answer\",\"retryable\":true}}";
+var blaziumErrors = {
+    noHost: "{\"ok\":false,\"code\":\"NO_HOST\",\"error\":{\"code\":\"NO_HOST\",\"message\":\"window.Blazium is not available\",\"retryable\":false}}",
+    timeout: "{\"ok\":false,\"code\":\"TIMEOUT\",\"error\":{\"code\":\"TIMEOUT\",\"message\":\"the host did not answer\",\"retryable\":true}}"
+};
 
 function blaziumFinish(requestId, text) {
-    var ptr = blaziumAlloc(text || BLAZIUM_NO_HOST);
+    var ptr = blaziumAlloc(text || blaziumErrors.noHost);
     if (typeof _BlaziumWeb_Complete === "function") {
         _BlaziumWeb_Complete(requestId, ptr);
     }
@@ -92,7 +94,7 @@ var LibraryBlaziumBridge = {
     BlaziumWeb_GodotCallAsync: function (methodPtr, paramsPtr, requestId) {
         var host = blaziumHost();
         if (!host) {
-            blaziumFinish(requestId, BLAZIUM_NO_HOST);
+            blaziumFinish(requestId, blaziumErrors.noHost);
             return;
         }
         var method = UTF8ToString(methodPtr);
@@ -121,7 +123,7 @@ var LibraryBlaziumBridge = {
                         text = "{\"ok\":false,\"code\":\"SERVER_ERROR\",\"error\":{\"code\":\"SERVER_ERROR\",\"message\":\"bad host reply\",\"retryable\":false}}";
                     }
                 }
-                blaziumFinish(requestId, text || BLAZIUM_TIMEOUT);
+                blaziumFinish(requestId, text || blaziumErrors.timeout);
             });
         } catch (err) {
             blaziumFinish(requestId, "{\"ok\":false,\"code\":\"SERVER_ERROR\",\"error\":{\"code\":\"SERVER_ERROR\",\"message\":\"the host call failed\",\"retryable\":false}}");
@@ -132,7 +134,7 @@ var LibraryBlaziumBridge = {
     BlaziumWeb_PostToken: function (urlPtr, audiencePtr) {
         var url = UTF8ToString(urlPtr);
         var audience = UTF8ToString(audiencePtr);
-        var text = BLAZIUM_NO_HOST;
+        var text = blaziumErrors.noHost;
         if (url.indexOf("https://") === 0 && url.indexOf("/blazium/token") >= 0) {
             try {
                 var xhr = new XMLHttpRequest();
@@ -157,6 +159,81 @@ var LibraryBlaziumBridge = {
     }
 };
 
-if (typeof mergeInto === "function" && typeof LibraryManager !== "undefined") {
+// Emscripten serializes library functions individually. Register each helper
+// so the linked functions do not depend on this file's outer scope.
+if (typeof addToLibrary === "function" && typeof MEMORY64 !== "undefined") {
+    var lib = {
+        $blaziumErrors: blaziumErrors,
+        $blaziumHost: blaziumHost,
+        $blaziumAlloc__deps: ["malloc", "$lengthBytesUTF8", "$stringToUTF8"],
+        $blaziumAlloc: blaziumAlloc,
+        $blaziumFinish__deps: ["$blaziumAlloc", "$blaziumErrors", "BlaziumWeb_Complete", "free"],
+        // Emscripten wraps malloc/free. Our exported C++ callback takes the
+        // raw pointer, which is an i64 even with MEMORY64=2 lowering.
+        $blaziumFinish: MEMORY64 ? function (requestId, text) {
+            var ptr = blaziumAlloc(text || blaziumErrors.noHost);
+            try {
+                _BlaziumWeb_Complete(requestId, BigInt(ptr));
+            } finally {
+                _free(ptr);
+            }
+        } : blaziumFinish,
+
+        BlaziumWeb_HasHost__deps: ["$blaziumHost"],
+        BlaziumWeb_HasHost__sig: "i",
+        BlaziumWeb_HasHost__proxy: "sync",
+        BlaziumWeb_HasHost: LibraryBlaziumBridge.BlaziumWeb_HasHost,
+        BlaziumWeb_ErrorsRefused__sig: "ii",
+        BlaziumWeb_ErrorsRefused__proxy: "sync",
+        BlaziumWeb_ErrorsRefused: LibraryBlaziumBridge.BlaziumWeb_ErrorsRefused,
+        BlaziumWeb_ResetChatRejections__sig: "v",
+        BlaziumWeb_ResetChatRejections__proxy: "sync",
+        BlaziumWeb_ResetChatRejections: LibraryBlaziumBridge.BlaziumWeb_ResetChatRejections,
+        BlaziumWeb_GodotCallAsync__deps: ["$blaziumHost", "$blaziumFinish", "$blaziumErrors", "$UTF8ToString"],
+        BlaziumWeb_GodotCallAsync__sig: "vppi",
+        // Copy the caller's temporary strings before the C++ call returns.
+        BlaziumWeb_GodotCallAsync__proxy: "sync",
+        BlaziumWeb_GodotCallAsync: LibraryBlaziumBridge.BlaziumWeb_GodotCallAsync,
+        BlaziumWeb_Free__deps: ["free"],
+        BlaziumWeb_Free__sig: "vp",
+        BlaziumWeb_Free: LibraryBlaziumBridge.BlaziumWeb_Free,
+
+        // A synchronous proxy returns a double. Keep that boundary numeric
+        // and let Emscripten's 'p' wrapper handle the native pointer ABI on
+        // the calling worker. These are exact JS heap offsets, never int32.
+        BlaziumPage_Origin__deps: ["$blaziumAlloc"],
+        BlaziumPage_Origin__sig: "d",
+        BlaziumPage_Origin__proxy: "sync",
+        BlaziumPage_Origin: LibraryBlaziumBridge.BlaziumWeb_Origin,
+        BlaziumWeb_Origin__deps: ["BlaziumPage_Origin"],
+        BlaziumWeb_Origin__sig: "p",
+        BlaziumWeb_Origin: function () { return _BlaziumPage_Origin(); },
+
+        BlaziumPage_HostName__deps: ["$blaziumAlloc"],
+        BlaziumPage_HostName__sig: "d",
+        BlaziumPage_HostName__proxy: "sync",
+        BlaziumPage_HostName: LibraryBlaziumBridge.BlaziumWeb_HostName,
+        BlaziumWeb_HostName__deps: ["BlaziumPage_HostName"],
+        BlaziumWeb_HostName__sig: "p",
+        BlaziumWeb_HostName: function () { return _BlaziumPage_HostName(); },
+
+        BlaziumPage_PostToken__deps: ["$blaziumAlloc", "$blaziumErrors", "$UTF8ToString"],
+        BlaziumPage_PostToken__sig: "ddd",
+        BlaziumPage_PostToken__proxy: "sync",
+        BlaziumPage_PostToken: LibraryBlaziumBridge.BlaziumWeb_PostToken,
+        BlaziumWeb_PostToken__deps: ["BlaziumPage_PostToken"],
+        BlaziumWeb_PostToken__sig: "ppp",
+        BlaziumWeb_PostToken: function (url, audience) { return _BlaziumPage_PostToken(url, audience); },
+
+        BlaziumPage_PopChatRejection__deps: ["$blaziumAlloc"],
+        BlaziumPage_PopChatRejection__sig: "d",
+        BlaziumPage_PopChatRejection__proxy: "sync",
+        BlaziumPage_PopChatRejection: LibraryBlaziumBridge.BlaziumWeb_PopChatRejection,
+        BlaziumWeb_PopChatRejection__deps: ["BlaziumPage_PopChatRejection"],
+        BlaziumWeb_PopChatRejection__sig: "p",
+        BlaziumWeb_PopChatRejection: function () { return _BlaziumPage_PopChatRejection(); }
+    };
+    addToLibrary(lib);
+} else if (typeof mergeInto === "function" && typeof LibraryManager !== "undefined") {
     mergeInto(LibraryManager.library, LibraryBlaziumBridge);
 }

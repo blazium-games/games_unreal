@@ -97,10 +97,19 @@ void UBlaziumSubsystem::Deinitialize()
 		FBlaziumEventSender::Current.Reset();
 		FBlaziumRemoteConfig::Reset();
 #if BLAZIUM_WEB && defined(__EMSCRIPTEN__)
+		FBlaziumWebBackend::Get().StopListeningForChat();
 		BlaziumWeb_ResetChatRejections();
 #endif
 		GCallbackOwner = nullptr;
 	}
+#if BLAZIUM_WEB && defined(__EMSCRIPTEN__)
+	else if (!GCallbackOwner && FBlaziumWebBackend::Get().IsListeningForChat())
+	{
+		// A world can shut down after its first send but before its first tick.
+		FBlaziumWebBackend::Get().StopListeningForChat();
+		BlaziumWeb_ResetChatRejections();
+	}
+#endif
 	Super::Deinitialize();
 }
 
@@ -194,6 +203,13 @@ bool UBlaziumSubsystem::IsTickable() const
 	{
 		return false;
 	}
+#if BLAZIUM_WEB && defined(__EMSCRIPTEN__)
+	// A delayed chat refusal can arrive with neither metrics nor a native session.
+	if (FBlaziumWebBackend::Get().IsListeningForChat())
+	{
+		return true;
+	}
+#endif
 	const FBlaziumApi& Api = FBlaziumApi::Get();
 	return Api.IsClientSession() || Api.IsServerSession() || FBlaziumEventSender::Current.IsValid() || FBlaziumMetricSender::Get().IsEnabled();
 }
