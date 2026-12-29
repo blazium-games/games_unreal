@@ -28,7 +28,7 @@ A push to `master` publishes `BlaziumGames-<version>.zip`. A `templates-*` tag i
 
 ## License
 
-Licensed under the MIT License â€” see [LICENSE](LICENSE).
+Licensed under the MIT License — see [LICENSE](LICENSE).
 
 ## Client
 
