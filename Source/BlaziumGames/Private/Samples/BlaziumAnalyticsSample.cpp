@@ -97,6 +97,8 @@ void ABlaziumAnalyticsSample::EndPlay(const EEndPlayReason::Type Reason)
 // Call this from your settings menu too, so that players can change their mind.
 void ABlaziumAnalyticsSample::Choose(bool bAllowed)
 {
+	Last.Reset();
+	Started = 0;
 	Allowed = bAllowed;
 	GConfig->SetBool(SampleSection, SampleChoice, bAllowed, GGameUserSettingsIni);
 	GConfig->Flush(false, GGameUserSettingsIni);
